@@ -35,21 +35,21 @@ def run(args, logs, name, mode, prompt, temp, count, check=False):
            "--apex-graph", "--apex-profile", "--logits", str(logits)]
     if not args.fused_down:
         cmd += ["--apex-legacy-down"]
-    if mode in ("packed", "packed-concurrent", "fused-cache", "wide"):
+    if mode in ("packed", "packed-concurrent", "fused-cache"):
         cmd += ["--apex-packed-quant"]
-    if mode in ("concurrent", "packed-concurrent", "fused-cache", "wide"):
+    if mode in ("concurrent", "packed-concurrent", "fused-cache"):
         cmd += ["--apex-concurrent-projections"]
-    if mode in ("hypercache", "shared-hypercache", "fused-cache", "wide"):
+    if mode in ("hypercache", "shared-hypercache", "fused-cache"):
         cmd += ["--hypercache"]
-    if mode in ("fused-cache", "wide"):
+    if mode == "fused-cache":
         cmd += ["--apex-graph-controller-fusion"]
-    if mode == "wide":
-        cmd += ["--apex-wide-decode"]
+    if mode in ("wide", "wide-paired"):
+        cmd += ["--apex-fast"]
     if mode == "table":
         cmd += ["--apex-graph-iq-table"]
     if mode in ("shared", "shared-hypercache"):
         cmd += ["--shared-prefix"]
-    if mode in ("paired", "shared", "shared-hypercache"):
+    if mode in ("paired", "shared", "shared-hypercache", "wide-paired"):
         cmd += ["--speculate", "2"]
     if check:
         cmd += ["--check-graph-pair"]
@@ -103,7 +103,7 @@ def main():
     p.add_argument("--fused-down", action="store_true")
     p.add_argument("--modes", nargs="+", choices=[
         "single", "paired", "table", "hypercache", "shared", "shared-hypercache",
-        "packed", "concurrent", "packed-concurrent", "fused-cache", "wide",
+        "packed", "concurrent", "packed-concurrent", "fused-cache", "wide", "wide-paired",
     ], default=["single", "packed", "concurrent"])
     a = p.parse_args()
     if a.tokens < 32 or a.tokens > 896 or a.rounds < 1:
@@ -120,7 +120,7 @@ def main():
         ref = run(a, logs, label+"-warm-reference", "reference", prompt, temp, 8)
         for mode in modes.copy():
             try:
-                if mode in ("paired", "shared", "shared-hypercache") and label==PROMPTS[0][0]:
+                if mode in ("paired", "shared", "shared-hypercache", "wide-paired") and label==PROMPTS[0][0]:
                     run(a, logs, mode+"-parity", mode, prompt, "0", 1, check=True)
                 compare(ref, run(a, logs, label+"-warm-"+mode, mode, prompt, temp, 8))
             except ValueError as error:

@@ -42,9 +42,10 @@ def run(screen, args):
 
     def start(message):
         err = tempfile.TemporaryFile()
+        execution = ["--apex-graph", "--apex-legacy-down"] if args.legacy else ["--apex-fast"]
         command = [str(ROOT/"target/release/hydra_apex"), str(args.model),
                    "--tokenizer", str(ROOT/"assets/inkling-tokenizer.json"),
-                   "--apex-graph", "--apex-core-passes", "3", "--apex-legacy-down",
+                   *execution, "--apex-core-passes", "3",
                    "--stream", "--ctx", str(args.ctx), "--n", "max", "--temp", "1",
                    "--min-p", "0", "--text", prompt(history, message)]
         try:
@@ -163,6 +164,7 @@ def run(screen, args):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--ctx",type=int,default=65536)
+    p.add_argument("--legacy", action="store_true", help="use the original graph kernels")
     p.add_argument("--model",type=Path,default=Path.home()/"Models/Inkling/Inkling-2-Mini-UD-IQ3_XXS.gguf")
     args=p.parse_args()
     if not 1<=args.ctx<=65536:

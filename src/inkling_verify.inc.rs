@@ -112,6 +112,14 @@ impl GxBindings {
     }
 }
 
+#[derive(Clone, Copy)]
+enum GxPairOp {
+    Dense { kind: u32, rows: usize, wide: bool },
+    Gate,
+    SeparateDown,
+    WideDown,
+}
+
 struct GxPair { second_prefix:Vec<GxOp>, suffix_start:usize,
     lane: GxLane,
     ops: Vec<(GxOp, usize)>,
@@ -140,7 +148,20 @@ impl GxPair {
         for (p, threads) in [(&dense,128),(&gate,e.ap_groups*32),(&down,128)] {
             ensure!(p.thread_execution_width()==32 && p.max_total_threads_per_threadgroup()>=threads,"unsupported verification tile");
         }
-        let legacy_dense = env::args().any(|a| a == "--legacy-dot" || a == "--apex-legacy-dense");
+        let flag_args: Vec<_> = env::args().collect();
+        let wide = graph_flag(&flag_args, "--apex-wide-decode");
+        let wide_pipelines = wide.then(|| -> Result<_> {
+            Ok((pipeline(&e.dev,&e.decode_lib,"wide_q8_two")?,
+                pipeline(&e.dev,&e.decode_lib,"wide_q5_two")?,
+                pipeline(&e.dev,&e.decode_lib,"wide_nv_down_two")?))
+        }).transpose()?;
+        if let Some((q8,q5,nv)) = &wide_pipelines {
+            for (p, threads) in [(q8,128), (q5,128), (nv,256)] {
+                ensure!(p.thread_execution_width()==32 && p.max_total_threads_per_threadgroup()>=threads,
+                        "unsupported wide verification tile");
+            }
+        }
+        let mut reused = 0;
         let mut ops = Vec::new();
         let mut second_prefix=Vec::new();
         let mut suffix_start=0;
@@ -152,25 +173,22 @@ impl GxPair {
                 next.writes=op.writes.iter().map(&copy).collect();
                 second_prefix.push(next);
             }
-            let p = op.p.as_ptr();
-            let is_dense = p == e.fast_dense.as_ptr() && !legacy_dense;
-            let is_head = p == e.ap_head.as_ptr();
-            let is_gate = p == e.ap_gate.as_ptr();
-            let is_down = p == e.ap_down_separate.as_ptr();
-            let mut paired = None;
-            if is_dense || is_head || is_gate || is_down {
-                let (params, offset) = &op.args[3];
-                ensure!(*offset == 0 && params.length() >= 16, "invalid graph parameters");
-                let shape = unsafe { std::slice::from_raw_parts(params.contents().cast::<u32>(), 4) };
-                let kind = shape[3];
-                if (is_dense && matches!(kind, 0|1|8|30)) || (is_head && kind == 13) {
-                    paired = Some((&dense, &[1usize,2][..], shape[1].div_ceil(4) as u64, 1, 128));
-                } else if is_gate && matches!(kind,16|17|18|22) && shape[..2]==[2304,2304] {
-                    paired = Some((&gate, &[1,2,5,6][..], op.grid.width, 16, op.threads));
-                } else if is_down && kind == 40 && shape[..2]==[1152,2304] {
-                    paired = Some((&down, &[1,2,5][..], op.grid.width, 16, op.threads));
+            let paired: Option<(&ComputePipelineState, &[usize], u64, u64, u64)> = match op.pair {
+                Some(GxPairOp::Dense { kind, rows, wide }) => {
+                    let (pipe, rows_per_group) = match (kind, wide, &wide_pipelines) {
+                        (8, true, Some((q8, _, _))) => (q8, 16),
+                        (13, true, Some((_, q5, _))) => (q5, 8),
+                        _ => (&dense, 4),
+                    };
+                    Some((pipe,&[1,2],(rows as u64).div_ceil(rows_per_group),1,128))
                 }
-            }
+                Some(GxPairOp::Gate) => Some((&gate,&[1,2,5,6],op.grid.width,16,op.threads)),
+                Some(GxPairOp::SeparateDown) => Some((&down,&[1,2,5],op.grid.width,16,128)),
+                Some(GxPairOp::WideDown) => wide_pipelines.as_ref().map(|(_,_,nv)| {
+                    (nv,&[1usize,2,5,6,7][..],op.grid.width,1,256)
+                }),
+                None => None,
+            };
             if let Some((pipeline, extra, width, height, threads)) = paired {
                 let mut both = op.clone();
                 both.p = pipeline.clone();
@@ -178,6 +196,7 @@ impl GxPair {
                 both.threads = threads;
                 for &i in extra { both.args.push((copy(&op.args[i].0),op.args[i].1)); }
                 both.writes.extend(op.writes.iter().map(&copy));
+                reused += 1;
                 ops.push((both,0));
             } else {
                 ops.push((op.clone(),0));
@@ -187,6 +206,7 @@ impl GxPair {
                 ops.push((next,1));
             }
         }
+        eprintln!("GRAPH paired {} dispatches; {reused} shared weight operations", ops.len());
         Ok(Self { lane, ops,second_prefix,suffix_start })
     }
 
@@ -448,6 +468,9 @@ fn gx_main(e: &mut Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, arg
     let start = Instant::now();
     for (i, &id) in ids.iter().enumerate() { graph.run(e,id,i,i+1==ids.len())?; }
     eprintln!("prefill elapsed {:.3}s",start.elapsed().as_secs_f64());
+    if args.iter().any(|a| a == "--apex-profile-stages") {
+        return graph.profile_stages(e, graph.lane.greedy()?.0, ids.len());
+    }
     if let Some(path) = get("--logits") { serde_json::to_writer(std::fs::File::create(path)?, &graph.lane.scores()?)?; }
     e.gpu_seconds.set([0.;5]);
     e.gpu_submissions.set([0;5]);

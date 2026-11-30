@@ -327,6 +327,14 @@ struct VisitPrefixes {
 }
 fn read_f32(b:&Buffer,n:usize)->Vec<f32>{assert!(n*4<=b.length() as usize);unsafe{std::slice::from_raw_parts(b.contents().cast::<f32>(),n)}.to_vec()}
 fn write_shared<T:Copy>(b:&Buffer,data:&[T],offset:usize){let n=std::mem::size_of_val(data);assert!(offset+n<=b.length() as usize);unsafe{std::ptr::copy_nonoverlapping(data.as_ptr().cast::<u8>(),b.contents().cast::<u8>().add(offset),n);}}
+fn graph_flag(args: &[String], flag: &str) -> bool {
+    const FAST: &[&str] = &[
+        "--apex-graph", "--apex-packed-quant", "--apex-wide-decode",
+        "--apex-concurrent-projections", "--apex-graph-controller-fusion", "--hypercache",
+    ];
+    args.iter().any(|arg| arg == flag || (arg == "--apex-fast" && FAST.contains(&flag)))
+}
+
 struct Engine<'a>{decode_lib:Library,g:&'a Gguf,dev:Device,q:CommandQueue,dp:ComputePipelineState,mv:ComputePipelineState,act:ComputePipelineState,mix:ComputePipelineState,grid:Buffer,state:Vec<Visit>,pos:usize,ctx:usize,fast_dense:ComputePipelineState,fast_expert:ComputePipelineState,views:RefCell<HashMap<String,Option<WeightView>>>,stats:Stats,copy_only:bool,arena:RefCell<HashMap<String,Buffer>>,constants:RefCell<HashMap<String,Buffer>>,float_cache:RefCell<HashMap<String,Rc<[f32]>>>,gpu_kv:Vec<Option<KvGpu>>,multi_dense:ComputePipelineState,loop_queries:Vec<f32>,loop_kvqueries:Vec<f32>,route_gpu:ComputePipelineState,gate_situ:ComputePipelineState,attn_tile:ComputePipelineState,attn_merge:ComputePipelineState,ap_down_separate:ComputePipelineState,cpu_attention:bool,cpu_routing:bool,serial_projections:bool,gpu_moe_calls:Cell<u64>,attn_calls:Cell<u64>,batch_calls:Cell<u64>,multi_calls:Cell<u64>,arena_allocs:Cell<u64>,ap_gate:ComputePipelineState,ap_down:ComputePipelineState,ap_head:ComputePipelineState,ap_groups:u64,ap_fused:bool,ap_pair:bool,ap_vocab:bool,
     grouped_moe: bool,
     group_experts: ComputePipelineState,
@@ -372,7 +380,8 @@ fn new(g:&'a Gguf,ctx:usize,repack_mib:usize,core_passes:usize)->Result<Self>{
             ensure!(g.uint(&format!("{arch}.{k}"))? == v, "unsupported Inkling metadata: {k}");
         }
     }
-let graph_requested=env::args().any(|a|a=="--apex-graph" || a=="--effort");
+let flags: Vec<_> = env::args().collect();
+    let graph_requested=graph_flag(&flags,"--apex-graph") || flags.iter().any(|a|a=="--effort");
     let ctx_limit=if graph_requested {65536}else{1024};
     ensure!((1..=ctx_limit).contains(&ctx),"context must be 1..={ctx_limit} with this backend");
     if ctx > 1024 {
@@ -382,17 +391,19 @@ let graph_requested=env::args().any(|a|a=="--apex-graph" || a=="--effort");
     }
     ensure!((1..=3).contains(&core_passes), "--apex-core-passes must be 1, 2 or 3");
     let dev=Device::system_default().context("no Metal")?;let source=concat!(include_str!("../../kernels/inkling_expert_probe.metal"),"\n",include_str!("../../kernels/inkling_moe.metal"),"\n",include_str!("../../kernels/inkling_all_moe.metal"),"\n",include_str!("../../kernels/inkling_dense.metal"),"\n",include_str!("../../kernels/hydra_turbo.metal"),"\n",include_str!("../../kernels/hydra_nexus.metal"),"\n",include_str!("../../kernels/hydra_apex.metal"));
-    let flags: Vec<_> = env::args().collect();
-    let pair_requested = flags.iter().any(|a|a=="--apex-graph" || a=="--effort") && (flags.windows(2).any(|a|a[0]=="--speculate" && a[1]=="2") || flags.iter().any(|a|a=="--bench-perfect-draft"));
+    let pair_requested = graph_requested && (flags.windows(2).any(|a|a[0]=="--speculate" && a[1]=="2") || flags.iter().any(|a|a=="--bench-perfect-draft"));
     let lut_requested = flags.iter().any(|a|a=="--apex-graph-iq-table");
     let mut source = std::borrow::Cow::Borrowed(source);
     if pair_requested { source.to_mut().push_str(concat!("\n", include_str!("../../kernels/inkling_verify.metal"))); }
     if lut_requested { source.to_mut().push_str(concat!("\n",include_str!("../../kernels/inkling_iq_table.metal"))); }
-    if flags.iter().any(|a| matches!(a.as_str(), "--apex-packed-quant" | "--self-test-packed" | "--self-test-wide")) {
+    if graph_flag(&flags,"--apex-packed-quant") || flags.iter().any(|a| matches!(a.as_str(), "--self-test-packed" | "--self-test-wide")) {
         source.to_mut().push_str(concat!("\n", include_str!("../../kernels/gall_packed.metal")));
     }
-    if flags.iter().any(|a| matches!(a.as_str(), "--apex-wide-decode" | "--self-test-wide")) {
+    if graph_flag(&flags,"--apex-wide-decode") || flags.iter().any(|a| a == "--self-test-wide") {
         source.to_mut().push_str(concat!("\n", include_str!("../../kernels/inkling_wide_decode.metal")));
+        if pair_requested {
+            source.to_mut().push_str(concat!("\n", include_str!("../../kernels/inkling_wide_verify.metal")));
+        }
     }
     let lib=dev.new_library_with_source(&source,&CompileOptions::new()).map_err(|e|anyhow!("Metal compile: {e}"))?;
     let dp=pipeline(&dev,&lib,"hydra_dense")?;let mv=pipeline(&dev,&lib,"expert_all_batch")?;let act=pipeline(&dev,&lib,"situ_batch")?;let mix=pipeline(&dev,&lib,"combine_experts")?;ensure!(dp.thread_execution_width()==32&&mv.thread_execution_width()==32,"expected SIMD32");
@@ -440,7 +451,7 @@ let graph_requested=env::args().any(|a|a=="--apex-graph" || a=="--effort");
         repack_gate, repack_layers, core_passes, repacked: RefCell::new(HashMap::new()),
         trace_gpu_time: env::args().any(|arg| arg == "--apex-profile"),
         spin_wait: env::args().any(|arg| arg == "--apex-spin-wait"),
-        concurrent_projections: env::args().any(|arg| arg == "--apex-concurrent-projections"),
+        concurrent_projections: graph_flag(&flags,"--apex-concurrent-projections"),
         fuse_attention: env::args().any(|arg| arg == "--apex-fused-attention"),
         fa_clip, fa_conv,
         chain_moe: env::args().any(|arg| arg == "--apex-chain-moe"),
@@ -1137,7 +1148,7 @@ fn main()->Result<()> {
     SCALAR_CONTROLLERS.store(args.iter().any(|x|x=="--scalar-controllers"),std::sync::atomic::Ordering::Relaxed);let ctx=get("--ctx").unwrap_or("256").parse::<usize>()?;let requested=get("--n").unwrap_or("1");let trace=args.iter().any(|x|x=="--trace");let g=Gguf::open(Path::new(&args[1]))?;let repack_mib = get("--apex-repack-mib").unwrap_or("0").parse::<usize>()?;
     let core_passes = get("--apex-core-passes").unwrap_or("3").parse::<usize>()?;
     ensure!(!args.iter().any(|a| matches!(a.as_str(), "--apex-packed-quant" | "--apex-wide-decode")) ||
-        get("--effort").is_some() || args.iter().any(|a| a == "--apex-graph"),
+        get("--effort").is_some() || graph_flag(&args,"--apex-graph"),
         "--apex-packed-quant and --apex-wide-decode require --apex-graph or --effort");
     let mut e=Engine::new(&g,ctx,repack_mib,core_passes)?;
     if args.iter().any(|x|x=="--self-test-wide") { return check_packed_kernels(&e, true); }
@@ -1145,7 +1156,7 @@ fn main()->Result<()> {
     if args.iter().any(|x|x=="--self-test-apex"){return apex_layer_tests(&mut e);}if args.iter().any(|x|x=="--self-test-gpu"){return nexus_gpu_tests(&mut e);}if args.iter().any(|x|x=="--self-test-state"){return nexus_state_tests(&mut e);}if let Some(path)=get("--oracle"){return dense_oracle(&e,path);}
     let tok=if let Some(p)=get("--tokenizer"){let t=tokenizers::Tokenizer::from_file(p).map_err(|x|anyhow!("tokenizer: {x}"))?;ensure!(t.get_vocab_size(true)==200058,"tokenizer vocabulary mismatch");Some(t)}else{None};
     let rendered; ensure!(get("--effort").is_none() || get("--ids").is_none(),"--effort requires a text prompt");let ids:Vec<u32>=if let Some(s)=get("--ids"){s.split(',').map(|x|x.trim().parse::<u32>()).collect::<std::result::Result<_,_>>()?}else{let text=get("--text").context("missing prompt")?;let text=if let Some(level)=get("--effort"){rendered=chat_prompt(text,level)?;rendered.as_str()}else{text};tok.as_ref().context("--text requires --tokenizer")?.encode(text,false).map_err(|x|anyhow!("tokenize: {x}"))?.get_ids().to_vec()};let n=if requested=="max"{ctx.saturating_sub(ids.len())}else{requested.parse::<usize>()?};ensure!(!ids.is_empty()&&n>0&&ids.len().checked_add(n).context("length overflow")?<=ctx,"prompt + generation exceeds context");
-    if get("--effort").is_some() || args.iter().any(|x|x=="--apex-graph"){if args.iter().any(|x|x=="--hypercache"){let needed=if args.iter().any(|a|a=="--check-graph-pair"){n.max(36)}else{n};e.ctx=ctx.min(ids.len()+needed);}return gx_main(&mut e,&ids,tok.as_ref(),&args,n);}
+    if get("--effort").is_some() || graph_flag(&args,"--apex-graph"){if graph_flag(&args,"--hypercache"){let needed=if args.iter().any(|a|a=="--check-graph-pair"){n.max(36)}else{n};e.ctx=ctx.min(ids.len()+needed);}return gx_main(&mut e,&ids,tok.as_ref(),&args,n);}
     if args.iter().any(|a| a == "--bench-perfect-draft") {
         return bench_perfect_draft_serial_engine(&mut e, &ids, n);
     }
