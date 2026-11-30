@@ -332,3 +332,28 @@ kernel void ap_repacked_gate(device const uint* weights [[buffer(0)]],
     if (lane == 0) h[expert * f + row] =
         (4.0f * tanh(g / 4.0f) * nx_sigmoid(g)) * (25.0f * tanh(u / 25.0f));
 }
+
+// Fused scheduling path: raw projections remain GPU-resident until attention completes.
+struct FaClip { uint width; float limit; float tau; };
+kernel void fa_clip(device const float* x [[buffer(0)]],device const float* w [[buffer(1)]],device float* y [[buffer(2)]],constant FaClip& p [[buffer(3)]],uint h [[threadgroup_position_in_grid]],uint lane [[thread_index_in_simdgroup]]) {
+    float ss=0;
+    for(uint j=lane;j<p.width;j+=32){uint i=h*p.width+j;float a=x[i]*w[i];ss+=a*a;}
+    float scale=min(1.0f,p.limit/(sqrt(simd_sum(ss))+1e-6f))*p.tau;
+    for(uint j=lane;j<p.width;j+=32){uint i=h*p.width+j;y[i]=x[i]*w[i]*scale;}
+}
+struct FaConv {uint width;uint past;uint taps;uint pos;uint value;};
+kernel void fa_conv_cache(device const float* x [[buffer(0)]],device const float* w [[buffer(1)]],device const float* past [[buffer(2)]],device const float* dynamic [[buffer(3)]],device float* cache [[buffer(4)]],constant FaConv& p [[buffer(5)]],uint h [[threadgroup_position_in_grid]],uint lane [[thread_index_in_simdgroup]]) {
+    float a[4];float ss=0;
+    for(uint j=0;j<4;j++){
+        uint i=h*128+j*32+lane;float z=x[i];
+        for(uint lag=0;lag<=p.past;lag++){
+            float d=p.taps?dynamic[(i/(p.width/p.taps))*4+lag]:0.0f;
+            float v=lag?past[(lag-1)*p.width+i]:x[i];
+            z+=v*(w[i*4+3-lag]+d);
+        }
+        z/=p.taps?3.0f:sqrt(5.0f);a[j]=z;ss+=z*z;
+    }
+    float sum=simd_sum(ss);
+    float s=p.value?1.0f/sqrt(sum/128.0f+1e-6f):min(1.0f,22.6274166f/(sqrt(sum)+1e-6f));
+    for(uint j=0;j<4;j++)cache[ulong(p.pos)*p.width+h*128+j*32+lane]=a[j]*s;
+}
