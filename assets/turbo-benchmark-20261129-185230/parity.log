@@ -1,0 +1,2 @@
+Logits: 200058 | relative L2=0.000000e+00 max abs=0.000000e+00 | argmax 220 vs 220
+PASS: existing Rust baseline parity (not independent Unsloth parity)

@@ -1,0 +1,56 @@
+HYDRA NEXUS | 9 prompt tokens | 24 requested new tokens | Apple M5
+prefill 8/9
+prefill 9/9
+prefill elapsed 2.167s
+token 1 = 149876 logit=28.750690
+text:  the
+token 2 = 167941 logit=26.726925
+text:  the discovery
+token 3 = 149879 logit=29.431120
+text:  the discovery of
+token 4 = 149876 logit=27.187704
+text:  the discovery of the
+token 5 = 220 logit=26.195692
+text:  the discovery of the 
+token 6 = 40419 logit=25.886698
+text:  the discovery of the Higgs
+token 7 = 220 logit=28.296028
+text:  the discovery of the Higgs 
+token 8 = 40188 logit=26.822262
+text:  the discovery of the Higgs boson
+token 9 = 13 logit=29.024366
+text:  the discovery of the Higgs boson.
+token 10 = 150129 logit=28.299759
+text:  the discovery of the Higgs boson. It
+token 11 = 149884 logit=28.610977
+text:  the discovery of the Higgs boson. It is
+token 12 = 149876 logit=28.679190
+text:  the discovery of the Higgs boson. It is the
+token 13 = 158425 logit=26.535088
+text:  the discovery of the Higgs boson. It is the particle
+token 14 = 149890 logit=28.654373
+text:  the discovery of the Higgs boson. It is the particle that
+token 15 = 152610 logit=27.818113
+text:  the discovery of the Higgs boson. It is the particle that gives
+token 16 = 151121 logit=28.435848
+text:  the discovery of the Higgs boson. It is the particle that gives mass
+token 17 = 149882 logit=29.533726
+text:  the discovery of the Higgs boson. It is the particle that gives mass to
+token 18 = 149971 logit=28.751726
+text:  the discovery of the Higgs boson. It is the particle that gives mass to all
+token 19 = 150064 logit=29.101067
+text:  the discovery of the Higgs boson. It is the particle that gives mass to all other
+token 20 = 157918 logit=28.311899
+text:  the discovery of the Higgs boson. It is the particle that gives mass to all other particles
+token 21 = 13 logit=29.486254
+text:  the discovery of the Higgs boson. It is the particle that gives mass to all other particles.
+token 22 = 150129 logit=28.394960
+text:  the discovery of the Higgs boson. It is the particle that gives mass to all other particles. It
+token 23 = 149884 logit=29.073318
+text:  the discovery of the Higgs boson. It is the particle that gives mass to all other particles. It is
+token 24 = 149876 logit=28.369900
+text:  the discovery of the Higgs boson. It is the particle that gives mass to all other particles. It is the
+generated 24 token IDs; decode loop 3.125s (first token comes from prefill)
+NEXUS generation 7.359 t/s
+TURBO PROFILE dense_calls=10776 dense_wall_ms=997.4 moe_calls=1536 moe_wall_ms=2631.0 (includes router dense calls) mapped_views=225 mapped_tensor_GiB=10.471 copied_weight_GiB=0.000
+NEXUS PROFILE gpu_moe=1536 gpu_attention=1536 projection_batches=1152 multi_vector_dispatches=304 arena_allocations=51 arena_MiB=1.29 kv_MiB=48.00

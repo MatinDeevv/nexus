@@ -1,0 +1,9 @@
+HYDRA native Inkling | 4 prompt tokens | 1 requested new tokens | Apple M5
+prefill 1/4
+prefill 2/4
+prefill 3/4
+prefill 4/4
+prefill elapsed 3.609s
+token 1 = 220 logit=22.625265
+generated 1 token IDs; decode loop 0.001s (first token comes from prefill)
+TURBO PROFILE dense_calls=2753 dense_wall_ms=949.5 moe_calls=192 moe_wall_ms=2676.8 (includes router dense calls) mapped_views=225 mapped_tensor_GiB=10.471 copied_weight_GiB=0.000

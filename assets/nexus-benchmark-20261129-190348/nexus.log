@@ -1,0 +1,7 @@
+HYDRA NEXUS | 4 prompt tokens | 1 requested new tokens | Apple M5
+prefill 4/4
+prefill elapsed 1.071s
+token 1 = 220 logit=22.625269
+generated 1 token IDs; decode loop 0.001s (first token comes from prefill)
+TURBO PROFILE dense_calls=1345 dense_wall_ms=124.0 moe_calls=192 moe_wall_ms=672.6 (includes router dense calls) mapped_views=225 mapped_tensor_GiB=10.471 copied_weight_GiB=0.000
+NEXUS PROFILE gpu_moe=192 gpu_attention=192 projection_batches=0 multi_vector_dispatches=304 arena_allocations=27 arena_MiB=1.10 kv_MiB=12.00

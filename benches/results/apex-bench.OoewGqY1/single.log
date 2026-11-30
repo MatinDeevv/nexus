@@ -1,0 +1,237 @@
+HYDRA APEX | 4 prompt tokens | 64 requested new tokens | Apple M5 | simdgroups=4 fused_down=true paired_gate=true paired_head=true
+prefill 4/4
+prefill elapsed 1.319s
+token 1 = 220 logit=26.187386
+text:  
+token 2 = 45691 logit=25.718849
+text:  Heisen
+token 3 = 4309 logit=25.765162
+text:  Heisenberg
+token 4 = 165909 logit=27.843054
+text:  Heisenberg uncertainty
+token 5 = 153096 logit=27.686987
+text:  Heisenberg uncertainty principle
+token 6 = 196976 logit=26.332624
+text:  Heisenberg uncertainty principle (
+token 7 = 69781 logit=25.452204
+text:  Heisenberg uncertainty principle (192
+token 8 = 22 logit=28.036001
+text:  Heisenberg uncertainty principle (1927
+token 9 = 8 logit=29.391472
+text:  Heisenberg uncertainty principle (1927)
+token 10 = 25 logit=26.347673
+text:  Heisenberg uncertainty principle (1927):
+token 11 = 198 logit=26.176598
+text:  Heisenberg uncertainty principle (1927):
+
+token 12 = 12 logit=27.126617
+text:  Heisenberg uncertainty principle (1927):
+-
+token 13 = 149876 logit=26.188129
+text:  Heisenberg uncertainty principle (1927):
+- the
+token 14 = 150033 logit=28.110434
+text:  Heisenberg uncertainty principle (1927):
+- the more
+token 15 = 171948 logit=26.946415
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely
+token 16 = 149961 logit=28.001207
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we
+token 17 = 150425 logit=28.349289
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know
+token 18 = 149876 logit=29.058882
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the
+token 19 = 150717 logit=27.436451
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position
+token 20 = 149879 logit=29.643974
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of
+token 21 = 149878 logit=28.722025
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a
+token 22 = 158425 logit=27.920822
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle
+token 23 = 11 logit=29.559973
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle,
+token 24 = 149876 logit=29.208649
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the
+token 25 = 150787 logit=27.677979
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less
+token 26 = 171948 logit=27.658716
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely
+token 27 = 149961 logit=29.320408
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we
+token 28 = 150425 logit=28.907314
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know
+token 29 = 150114 logit=28.965918
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its
+token 30 = 163345 logit=28.173067
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+token 31 = 198 logit=28.718130
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+
+token 32 = 12 logit=29.225574
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+-
+token 33 = 149876 logit=28.520338
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the
+token 34 = 150033 logit=28.527885
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more
+token 35 = 171948 logit=28.009588
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely
+token 36 = 149961 logit=29.251951
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we
+token 37 = 150425 logit=28.816122
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know
+token 38 = 149876 logit=29.447445
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the
+token 39 = 163345 logit=28.584921
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum
+token 40 = 149879 logit=29.687408
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of
+token 41 = 149878 logit=29.612822
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a
+token 42 = 158425 logit=28.141157
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle
+token 43 = 11 logit=29.713959
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle,
+token 44 = 149876 logit=29.346592
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the
+token 45 = 150787 logit=28.113392
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less
+token 46 = 171948 logit=27.761974
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely
+token 47 = 149961 logit=29.132113
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we
+token 48 = 150425 logit=28.817442
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know
+token 49 = 150114 logit=28.971327
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its
+token 50 = 150717 logit=28.189024
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+token 51 = 198 logit=29.148487
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+
+token 52 = 12 logit=29.160631
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+-
+token 53 = 149876 logit=27.678329
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the
+token 54 = 150033 logit=28.224030
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more
+token 55 = 171948 logit=28.401680
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely
+token 56 = 149961 logit=29.609705
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we
+token 57 = 150425 logit=29.057674
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know
+token 58 = 149876 logit=29.358404
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know the
+token 59 = 150905 logit=28.134558
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know the energy
+token 60 = 149879 logit=29.537338
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know the energy of
+token 61 = 149878 logit=29.402916
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know the energy of a
+token 62 = 158425 logit=28.253775
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know the energy of a particle
+token 63 = 11 logit=29.705086
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know the energy of a particle,
+token 64 = 149876 logit=29.391224
+text:  Heisenberg uncertainty principle (1927):
+- the more precisely we know the position of a particle, the less precisely we know its momentum
+- the more precisely we know the momentum of a particle, the less precisely we know its position
+- the more precisely we know the energy of a particle, the
+generated 64 token IDs; decode loop 7.111s (first token comes from prefill)
+APEX generation 8.860 t/s
+TURBO PROFILE dense_calls=19360 dense_wall_ms=868.7 moe_calls=3216 moe_wall_ms=3463.1 (includes router dense calls) mapped_views=225 mapped_tensor_GiB=10.471 copied_weight_GiB=0.000
+NEXUS PROFILE gpu_moe=3216 gpu_attention=3216 projection_batches=3024 multi_vector_dispatches=304 arena_allocations=54 arena_MiB=1.23 kv_MiB=96.00

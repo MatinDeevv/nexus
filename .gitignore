@@ -1,0 +1,5 @@
+/target
+
+/apex-bench.*/
+/apex-depth.*/
+*.gguf

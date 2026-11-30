@@ -1,0 +1,50 @@
+HYDRA native Inkling | 5 prompt tokens | 12 requested new tokens | Apple M5
+prefill 1/5
+prefill 2/5
+prefill 3/5
+prefill 4/5
+prefill 5/5
+prefill elapsed 3.412s
+token 1 = 220 logit=27.738554
+text:  
+token 2 = 37429 logit=24.442417
+text:  Ottawa
+token 3 = 13 logit=29.237070
+text:  Ottawa.
+token 4 = 68014 logit=27.660500
+text:  Ottawa.
+
+
+token 5 = 371 logit=22.873968
+text:  Ottawa.
+
+The
+token 6 = 151451 logit=28.708260
+text:  Ottawa.
+
+The capital
+token 7 = 149879 logit=29.034685
+text:  Ottawa.
+
+The capital of
+token 8 = 152817 logit=28.521486
+text:  Ottawa.
+
+The capital of Canada
+token 9 = 149884 logit=29.214830
+text:  Ottawa.
+
+The capital of Canada is
+token 10 = 220 logit=28.947107
+text:  Ottawa.
+
+The capital of Canada is 
+token 11 = 37429 logit=27.687725
+text:  Ottawa.
+
+The capital of Canada is Ottawa
+token 12 = 13 logit=28.758562
+text:  Ottawa.
+
+The capital of Canada is Ottawa.
+generated 12 token IDs; decode loop 6.217s (first token comes from prefill)

@@ -1,0 +1,6 @@
+PASS batched vs serial position 1 rel=3.216e-7
+PASS batched vs serial position 2 rel=5.209e-7
+PASS batched vs serial position 3 rel=2.338e-7
+PASS batched vs serial position 4 rel=2.338e-7
+PASS KV and convolution rollback/replay rel=2.338e-7
+PASS speculative prefix commit without replay rel=1.382e-7

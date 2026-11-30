@@ -1,0 +1,5 @@
+PASS batched vs serial position 1 rel=1.358e-7
+PASS batched vs serial position 2 rel=3.266e-7
+PASS batched vs serial position 3 rel=3.066e-7
+PASS batched vs serial position 4 rel=1.902e-7
+PASS KV and convolution rollback/replay rel=1.902e-7

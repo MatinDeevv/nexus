@@ -1,0 +1,9 @@
+PASS GPU routing IDs, normalized weights and companion scales
+PASS tiled attention n=1 rel=6.807e-8
+PASS tiled attention n=31 rel=4.211e-7
+PASS tiled attention n=32 rel=6.122e-7
+PASS tiled attention n=33 rel=2.791e-7
+PASS tiled attention n=64 rel=2.850e-7
+PASS tiled attention n=65 rel=3.957e-7
+PASS multi-vector quantized projection parity
+PASS fused MoE vs existing implementation rel=4.021e-7

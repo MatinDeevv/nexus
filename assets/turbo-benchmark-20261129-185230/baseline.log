@@ -1,0 +1,8 @@
+HYDRA native Inkling | 4 prompt tokens | 1 requested new tokens | Apple M5
+prefill 1/4
+prefill 2/4
+prefill 3/4
+prefill 4/4
+prefill elapsed 3.157s
+token 1 = 220 logit=22.625265
+generated 1 token IDs; decode loop 0.000s (first token comes from prefill)
