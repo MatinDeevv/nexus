@@ -373,21 +373,27 @@ fn new(g:&'a Gguf,ctx:usize,repack_mib:usize,core_passes:usize)->Result<Self>{
         }
     }
 let graph_requested=env::args().any(|a|a=="--apex-graph" || a=="--effort");
-    let ctx_limit=if graph_requested {8192}else{1024};
+    let ctx_limit=if graph_requested {65536}else{1024};
     ensure!((1..=ctx_limit).contains(&ctx),"context must be 1..={ctx_limit} with this backend");
     if ctx > 1024 {
         ensure!(g.uint(&format!("{arch}.context_length"))? >= ctx as u64
-            && g.uint(&format!("{arch}.attention.log_scale_floor"))? >= ctx as u64, "unsupported long-context position scale");
+            && g.uint(&format!("{arch}.attention.log_scale_floor"))? == 8192, "unsupported long-context position scale");
         ensure!(!env::args().any(|a| a.starts_with("--self-test") || a=="--oracle"),"long context requires graph generation");
     }
     ensure!((1..=3).contains(&core_passes), "--apex-core-passes must be 1, 2 or 3");
     let dev=Device::system_default().context("no Metal")?;let source=concat!(include_str!("../../kernels/inkling_expert_probe.metal"),"\n",include_str!("../../kernels/inkling_moe.metal"),"\n",include_str!("../../kernels/inkling_all_moe.metal"),"\n",include_str!("../../kernels/inkling_dense.metal"),"\n",include_str!("../../kernels/hydra_turbo.metal"),"\n",include_str!("../../kernels/hydra_nexus.metal"),"\n",include_str!("../../kernels/hydra_apex.metal"));
     let flags: Vec<_> = env::args().collect();
-    let pair_requested = flags.iter().any(|a|a=="--apex-graph" || a=="--effort") && flags.windows(2).any(|a|a[0]=="--speculate" && a[1]=="2");
+    let pair_requested = flags.iter().any(|a|a=="--apex-graph" || a=="--effort") && (flags.windows(2).any(|a|a[0]=="--speculate" && a[1]=="2") || flags.iter().any(|a|a=="--bench-perfect-draft"));
     let lut_requested = flags.iter().any(|a|a=="--apex-graph-iq-table");
     let mut source = std::borrow::Cow::Borrowed(source);
     if pair_requested { source.to_mut().push_str(concat!("\n", include_str!("../../kernels/inkling_verify.metal"))); }
     if lut_requested { source.to_mut().push_str(concat!("\n",include_str!("../../kernels/inkling_iq_table.metal"))); }
+    if flags.iter().any(|a| matches!(a.as_str(), "--apex-packed-quant" | "--self-test-packed" | "--self-test-wide")) {
+        source.to_mut().push_str(concat!("\n", include_str!("../../kernels/gall_packed.metal")));
+    }
+    if flags.iter().any(|a| matches!(a.as_str(), "--apex-wide-decode" | "--self-test-wide")) {
+        source.to_mut().push_str(concat!("\n", include_str!("../../kernels/inkling_wide_decode.metal")));
+    }
     let lib=dev.new_library_with_source(&source,&CompileOptions::new()).map_err(|e|anyhow!("Metal compile: {e}"))?;
     let dp=pipeline(&dev,&lib,"hydra_dense")?;let mv=pipeline(&dev,&lib,"expert_all_batch")?;let act=pipeline(&dev,&lib,"situ_batch")?;let mix=pipeline(&dev,&lib,"combine_experts")?;ensure!(dp.thread_execution_width()==32&&mv.thread_execution_width()==32,"expected SIMD32");
     let legacy_dot=env::args().any(|x|x=="--legacy-dot");let fast_dense=pipeline(&dev,&lib,if legacy_dot{"hydra_dense_4rows"}else if env::args().any(|x|x=="--apex-legacy-dense"){"nx_dense_block4"}else{"ap_dense4"})?;let fast_expert=pipeline(&dev,&lib,if legacy_dot{"hydra_expert_indexed_4rows"}else{"nx_expert_block4"})?;
@@ -478,7 +484,18 @@ fn complete(&self, cmd: &CommandBufferRef, what: &str) -> Result<()> {
     }
     // Always wait for Metal completion before reading shared buffer contents.
     if cmd.status() != MTLCommandBufferStatus::Completed { cmd.wait_until_completed(); }
-    ensure!(cmd.status() == MTLCommandBufferStatus::Completed, "Metal failed: {what}");
+    if cmd.status() != MTLCommandBufferStatus::Completed {
+        let error: *mut objc::runtime::Object = unsafe { msg_send![cmd,error] };
+        if !error.is_null() {
+            let desc: *mut objc::runtime::Object = unsafe { msg_send![error,localizedDescription] };
+            let code: isize = unsafe { msg_send![error,code] };
+            if !desc.is_null() {
+                let ptr: *const std::ffi::c_char = unsafe { msg_send![desc,UTF8String] };
+                if !ptr.is_null() { anyhow::bail!("Metal failed: {what} (code {code}): {}",unsafe {std::ffi::CStr::from_ptr(ptr)}.to_string_lossy()); }
+            }
+        }
+        anyhow::bail!("Metal failed: {what} (status {:?})",cmd.status());
+    }
     if self.trace_gpu_time {
         let group = match what {
             "GPU MoE" | "grouped GPU MoE" => 0,
@@ -1114,15 +1131,24 @@ fn greedy_index(scores: &[f32]) -> Result<u32> {
     Ok(best_index as u32)
 }
 include!("../nexus_graph.inc.rs");
+include!("../packed_quant.inc.rs");
 fn main()->Result<()> {
     let _pool=AutoreleasePool::new();let args:Vec<String>=env::args().collect();ensure!(args.len()>=3,"usage: hydra_apex MODEL --ids 1,2 [--n 1] [--ctx 256] [--trace] [--logits path] | --text PROMPT --tokenizer tokenizer.json | --oracle fixtures.json");let get=|key:&str|args.iter().position(|x|x==key).and_then(|i|args.get(i+1)).map(String::as_str);
-    SCALAR_CONTROLLERS.store(args.iter().any(|x|x=="--scalar-controllers"),std::sync::atomic::Ordering::Relaxed);let ctx=get("--ctx").unwrap_or("256").parse::<usize>()?;let n=get("--n").unwrap_or("1").parse::<usize>()?;let trace=args.iter().any(|x|x=="--trace");let g=Gguf::open(Path::new(&args[1]))?;let repack_mib = get("--apex-repack-mib").unwrap_or("0").parse::<usize>()?;
+    SCALAR_CONTROLLERS.store(args.iter().any(|x|x=="--scalar-controllers"),std::sync::atomic::Ordering::Relaxed);let ctx=get("--ctx").unwrap_or("256").parse::<usize>()?;let requested=get("--n").unwrap_or("1");let trace=args.iter().any(|x|x=="--trace");let g=Gguf::open(Path::new(&args[1]))?;let repack_mib = get("--apex-repack-mib").unwrap_or("0").parse::<usize>()?;
     let core_passes = get("--apex-core-passes").unwrap_or("3").parse::<usize>()?;
+    ensure!(!args.iter().any(|a| matches!(a.as_str(), "--apex-packed-quant" | "--apex-wide-decode")) ||
+        get("--effort").is_some() || args.iter().any(|a| a == "--apex-graph"),
+        "--apex-packed-quant and --apex-wide-decode require --apex-graph or --effort");
     let mut e=Engine::new(&g,ctx,repack_mib,core_passes)?;
+    if args.iter().any(|x|x=="--self-test-wide") { return check_packed_kernels(&e, true); }
+    if args.iter().any(|x|x=="--self-test-packed") { return check_packed_kernels(&e, false); }
     if args.iter().any(|x|x=="--self-test-apex"){return apex_layer_tests(&mut e);}if args.iter().any(|x|x=="--self-test-gpu"){return nexus_gpu_tests(&mut e);}if args.iter().any(|x|x=="--self-test-state"){return nexus_state_tests(&mut e);}if let Some(path)=get("--oracle"){return dense_oracle(&e,path);}
     let tok=if let Some(p)=get("--tokenizer"){let t=tokenizers::Tokenizer::from_file(p).map_err(|x|anyhow!("tokenizer: {x}"))?;ensure!(t.get_vocab_size(true)==200058,"tokenizer vocabulary mismatch");Some(t)}else{None};
-    let rendered; ensure!(get("--effort").is_none() || get("--ids").is_none(),"--effort requires a text prompt");let ids:Vec<u32>=if let Some(s)=get("--ids"){s.split(',').map(|x|x.trim().parse::<u32>()).collect::<std::result::Result<_,_>>()?}else{let text=get("--text").context("missing prompt")?;let text=if let Some(level)=get("--effort"){rendered=chat_prompt(text,level)?;rendered.as_str()}else{text};tok.as_ref().context("--text requires --tokenizer")?.encode(text,false).map_err(|x|anyhow!("tokenize: {x}"))?.get_ids().to_vec()};ensure!(!ids.is_empty()&&n>0&&ids.len().checked_add(n).context("length overflow")?<=ctx,"prompt + generation exceeds context");
-    if get("--effort").is_some() || args.iter().any(|x|x=="--apex-graph"){if args.iter().any(|x|x=="--hypercache"){let needed=if args.iter().any(|a|a=="--check-graph-pair"){n.max(36)}else{n};e.ctx=ctx.min(ids.len()+needed);}return gx_main(&e,&ids,tok.as_ref(),&args,n);}
+    let rendered; ensure!(get("--effort").is_none() || get("--ids").is_none(),"--effort requires a text prompt");let ids:Vec<u32>=if let Some(s)=get("--ids"){s.split(',').map(|x|x.trim().parse::<u32>()).collect::<std::result::Result<_,_>>()?}else{let text=get("--text").context("missing prompt")?;let text=if let Some(level)=get("--effort"){rendered=chat_prompt(text,level)?;rendered.as_str()}else{text};tok.as_ref().context("--text requires --tokenizer")?.encode(text,false).map_err(|x|anyhow!("tokenize: {x}"))?.get_ids().to_vec()};let n=if requested=="max"{ctx.saturating_sub(ids.len())}else{requested.parse::<usize>()?};ensure!(!ids.is_empty()&&n>0&&ids.len().checked_add(n).context("length overflow")?<=ctx,"prompt + generation exceeds context");
+    if get("--effort").is_some() || args.iter().any(|x|x=="--apex-graph"){if args.iter().any(|x|x=="--hypercache"){let needed=if args.iter().any(|a|a=="--check-graph-pair"){n.max(36)}else{n};e.ctx=ctx.min(ids.len()+needed);}return gx_main(&mut e,&ids,tok.as_ref(),&args,n);}
+    if args.iter().any(|a| a == "--bench-perfect-draft") {
+        return bench_perfect_draft_serial_engine(&mut e, &ids, n);
+    }
     eprintln!("HYDRA APEX | {} prompt tokens | {n} requested new tokens | {} | core_passes={} simdgroups={} fused_down={} paired_gate={} paired_head={}",ids.len(),e.dev.name(),e.core_passes,e.ap_groups,e.ap_fused,e.ap_pair,e.ap_vocab);let start=Instant::now();let batch=get("--prefill-batch").unwrap_or("8").parse::<usize>()?;ensure!((1..=32).contains(&batch),"prefill batch must be 1..32");let mut last=None;let mut done=0;for chunk in ids.chunks(batch){done+=chunk.len();last=e.forward_many(chunk,false,done==ids.len(),trace)?.pop().unwrap();eprintln!("prefill {}/{}",done,ids.len());}let mut scores=last.context("no logits")?;eprintln!("prefill elapsed {:.3}s",start.elapsed().as_secs_f64());
     if let Some(p)=get("--logits"){serde_json::to_writer(std::fs::File::create(p)?,&scores)?;}
     let temp=get("--temp").unwrap_or("0").parse::<f32>()?;let min_p=get("--min-p").unwrap_or("0.05").parse::<f32>()?;let penalty=get("--repeat-penalty").unwrap_or("1").parse::<f32>()?;let mut seed=get("--seed").unwrap_or("42").parse::<u64>()?.max(1);ensure!(temp.is_finite()&&temp>=0.&&(0. ..=1.).contains(&min_p)&&penalty.is_finite()&&penalty>=1.,"invalid sampler arguments");

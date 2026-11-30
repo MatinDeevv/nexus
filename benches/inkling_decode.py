@@ -31,22 +31,32 @@ def run(args, logs, name, mode, prompt, temp, count, check=False):
     logits = logs / (name + ".json")
     cmd = [str(binary), str(args.model), "--tokenizer", str(TOKENIZER), "--text", prompt,
            "--n", str(count), "--ctx", str(max(count + 128, 256)), "--temp", temp,
-           "--min-p", "0", "--seed", "42", "--apex-core-passes", "3", "--apex-legacy-down",
+           "--min-p", "0", "--seed", "42", "--apex-core-passes", "3",
            "--apex-graph", "--apex-profile", "--logits", str(logits)]
-    if mode == "hypercache":
+    if not args.fused_down:
+        cmd += ["--apex-legacy-down"]
+    if mode in ("packed", "packed-concurrent", "fused-cache", "wide"):
+        cmd += ["--apex-packed-quant"]
+    if mode in ("concurrent", "packed-concurrent", "fused-cache", "wide"):
+        cmd += ["--apex-concurrent-projections"]
+    if mode in ("hypercache", "shared-hypercache", "fused-cache", "wide"):
         cmd += ["--hypercache"]
+    if mode in ("fused-cache", "wide"):
+        cmd += ["--apex-graph-controller-fusion"]
+    if mode == "wide":
+        cmd += ["--apex-wide-decode"]
     if mode == "table":
         cmd += ["--apex-graph-iq-table"]
-    if mode == "shared":
+    if mode in ("shared", "shared-hypercache"):
         cmd += ["--shared-prefix"]
-    if mode in ("paired","shared"):
+    if mode in ("paired", "shared", "shared-hypercache"):
         cmd += ["--speculate", "2"]
     if check:
         cmd += ["--check-graph-pair"]
     before = swap_counts()
     with log.open("w") as f:
         status = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
-                                env={**os.environ, "HYDRA_APEX_GROUPS": "2"}).returncode
+                                env={**os.environ, "HYDRA_APEX_GROUPS": str(args.groups)}).returncode
     page_delta = tuple(after-old for after, old in zip(swap_counts(), before))
     trace = log.read_text()
     if status:
@@ -54,6 +64,8 @@ def run(args, logs, name, mode, prompt, temp, count, check=False):
     if check:
         if "PASS paired full-vocabulary replay" not in trace:
             raise ValueError(f"{name} did not execute the verification check")
+        if mode in ("shared", "shared-hypercache") and "PASS shared-prefix full-vocabulary replay" not in trace:
+            raise ValueError(f"{name} did not execute the shared-prefix check")
         return
     rows = re.findall(r"^token (\d+) = (\d+) logit=([-+.\deE]+)$", trace, re.M)
     timing = re.search(r"generated (\d+) token IDs; decode loop ([\d.]+)s", trace)
@@ -85,26 +97,37 @@ def main():
     p.add_argument("--model", type=Path, default=MODEL)
     p.add_argument("--tokens", type=int, default=64)
     p.add_argument("--rounds", type=int, default=3)
-    p.add_argument("--modes", nargs="+", choices=["single","paired","table","hypercache","shared"], default=["single","paired","table"])
+    p.add_argument("--groups", type=int, choices=[2, 4, 8], default=2)
+    p.add_argument("--prompt", choices=[item[0] for item in PROMPTS])
+    p.add_argument("--target", type=float, default=50)
+    p.add_argument("--fused-down", action="store_true")
+    p.add_argument("--modes", nargs="+", choices=[
+        "single", "paired", "table", "hypercache", "shared", "shared-hypercache",
+        "packed", "concurrent", "packed-concurrent", "fused-cache", "wide",
+    ], default=["single", "packed", "concurrent"])
     a = p.parse_args()
     if a.tokens < 32 or a.tokens > 896 or a.rounds < 1:
         p.error("use 32..896 tokens and at least one round")
+    if not math.isfinite(a.target) or a.target <= 0:
+        p.error("--target must be a positive finite number")
     a.reference, a.binary, a.model = (path.resolve(strict=True) for path in (a.reference,a.binary,a.model))
     logs = Path(tempfile.mkdtemp(prefix="inkling-decode-", dir=os.environ.get("NEXUS_BENCH_DIR")))
     print(f"Benchmark logs {logs}", flush=True)
     modes = list(dict.fromkeys(a.modes))
     passed_rates = {m: [] for m in modes}
-    for label, prompt, temp in PROMPTS:
+    prompts = [item for item in PROMPTS if a.prompt is None or a.prompt == item[0]]
+    for label, prompt, temp in prompts:
         ref = run(a, logs, label+"-warm-reference", "reference", prompt, temp, 8)
         for mode in modes.copy():
             try:
-                if mode=="paired" and label==PROMPTS[0][0]:
-                    run(a, logs, "pair-parity", mode, prompt, "0", 1, check=True)
+                if mode in ("paired", "shared", "shared-hypercache") and label==PROMPTS[0][0]:
+                    run(a, logs, mode+"-parity", mode, prompt, "0", 1, check=True)
                 compare(ref, run(a, logs, label+"-warm-"+mode, mode, prompt, temp, 8))
             except ValueError as error:
                 print(f"Rejected {mode}: {error}", flush=True)
                 modes.remove(mode)
         rates = {mode: [] for mode in ["reference", *modes]}
+        observed = {mode: [] for mode in rates}
         for i in range(a.rounds):
             order = ["reference", *modes]
             offset = i % len(order)
@@ -124,15 +147,27 @@ def main():
                     print(f"Rejected {m}: {error}", flush=True)
                     modes.remove(m)
                     continue
-                if len(result[0]) == a.tokens and result[3]:
-                    rates[m].append(result[2])
+                if len(result[0]) == a.tokens:
+                    observed[m].append(result[2])
+                    if result[3]:
+                        rates[m].append(result[2])
         medians = {m:statistics.median(rates[m]) for m in ["reference",*modes] if len(rates[m]) == a.rounds}
+        summaries = {m: round(statistics.median(observed[m]), 3)
+                     for m in ["reference", *modes] if observed[m]}
+        print(f"{label} observed medians {summaries}", flush=True)
         print(f"{label} qualified medians {medians}", flush=True)
-        for m in modes:
-            if "reference" in medians and m in medians:
+        for m in modes.copy():
+            if "reference" not in medians or m not in medians:
+                print(f"Unqualified {m} on {label}: insufficient complete swap-free runs", flush=True)
+            elif m != "single" and medians[m] <= medians["reference"]:
+                print(f"Rejected {m}: did not beat reference on {label}", flush=True)
+                modes.remove(m)
+            else:
                 passed_rates[m].append(medians[m])
-    qualified = [m for m in modes if len(passed_rates[m]) == len(PROMPTS) and min(passed_rates[m]) >= 50 and a.rounds >= 3]
-    print(f"50 t/s qualified {qualified}" if qualified else "50 t/s unverified", flush=True)
+    qualified = [m for m in modes if len(passed_rates[m]) == len(prompts) and min(passed_rates[m]) >= a.target and a.rounds >= 3]
+    scope = a.prompt or "all prompts"
+    print(f"{a.target:g} t/s qualified on {scope}: {qualified}" if qualified
+          else f"{a.target:g} t/s unverified on {scope}", flush=True)
 
 
 if __name__ == "__main__":

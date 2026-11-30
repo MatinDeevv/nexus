@@ -75,6 +75,25 @@ struct GxBindings {
 
 impl GxBindings {
     fn encode(&mut self, enc: &ComputeCommandEncoderRef, op: &GxOp, tiles: u64) {
+        self.dispatch(enc, op, tiles);
+        for b in &op.writes { enc.memory_barrier_with_resources(&[b]); }
+    }
+
+    fn encode_body(&mut self, enc: &ComputeCommandEncoderRef, ops: &[GxOp], tiles: u64, concurrent: bool) {
+        if !concurrent {
+            for op in ops { self.encode(enc, op, tiles); }
+            return;
+        }
+        for op in ops {
+            self.dispatch(enc, op, tiles);
+            if op.barrier_after {
+                // MTLBarrierScopeBuffers. Covers reads as well as writes for reused scratch.
+                let _: () = unsafe { msg_send![enc, memoryBarrierWithScope: 1u64] };
+            }
+        }
+    }
+
+    fn dispatch(&mut self, enc: &ComputeCommandEncoderRef, op: &GxOp, tiles: u64) {
         let key = op.p.as_ptr() as usize;
         if self.pipe != key {
             enc.set_compute_pipeline_state(&op.p);
@@ -90,7 +109,6 @@ impl GxBindings {
         let grid = if op.tiles { MTLSize::new(op.grid.width, tiles.min(op.grid.height), 1) } else { op.grid };
         let threads = MTLSize::new(op.threads, 1, 1);
         if op.groups { enc.dispatch_thread_groups(grid, threads); } else { enc.dispatch_threads(grid, threads); }
-        for b in &op.writes { enc.memory_barrier_with_resources(&[b]); }
     }
 }
 
@@ -184,7 +202,8 @@ impl GxPair {
         for op in graph.ops[..*split].iter().chain(head){bindings.encode(enc,op,first);}
         enc.end_encoding();
         e.complete(cmd,"shared prefix and draft head")?;
-        let guess=greedy_raw(&read_f32(out,200058))?.0;
+        let logits = unsafe { std::slice::from_raw_parts(out.contents().cast::<f32>(), 200058) };
+        let guess = greedy_raw(logits)?.0;
         let draft_time=start.elapsed();
         let start=Instant::now();
         let second=self.lane.prepare(e,guess,pos+1)?;
@@ -254,7 +273,120 @@ fn validate_pair(graph: &GxGraph, e: &Engine, prompt: &[u32]) -> Result<()> {
     }
     if j < count { graph.run(e,history[j].0,prompt.len()+j,true)?;max_error=max_error.max(check(&graph.lane,&history[j].1)?); }
     eprintln!("PASS paired full-vocabulary replay positions={count} accepted={accepted} rejected={rejected} max_rel={max_error:.3e}");
+    if graph.draft.is_some() {
+        prefill()?;
+        let (mut offset, mut hits, mut error) = (0, 0, 0.0_f64);
+        while offset + 1 < count {
+            let guess = pair.shared_step(graph, e, history[offset].0, prompt.len() + offset)?;
+            error = error.max(check(&graph.lane, &history[offset].1)?);
+            offset += 1;
+            if guess == history[offset].0 {
+                error = error.max(check(&pair.lane, &history[offset].1)?);
+                offset += 1;
+                hits += 1;
+            }
+        }
+        if offset < count {
+            graph.run(e, history[offset].0, prompt.len() + offset, true)?;
+            error = error.max(check(&graph.lane, &history[offset].1)?);
+        }
+        eprintln!("PASS shared-prefix full-vocabulary replay positions={count} accepted={hits} max_rel={error:.3e}");
+    }
     Ok(())
+}
+
+fn check_oracle_logits(actual: &[f32], expected: &[f32]) -> Result<()> {
+    let (max, _) = compare(actual, expected)?;
+    ensure!(max < 0.01 && greedy_index(actual)? == greedy_index(expected)?,
+            "perfect-draft logit mismatch, max error {max}");
+    Ok(())
+}
+
+fn report_perfect_draft(backend: &str, width: usize, rows: usize, elapsed: f64) {
+    eprintln!("PERFECT DRAFT backend={backend} width={width} rows={rows} wall_ms={:.3} verified_rows/s={:.3}",
+              elapsed * 1000.0, rows as f64 / elapsed);
+}
+
+fn bench_perfect_draft_graph(graph: &GxGraph, e: &Engine, prompt: &[u32], n: usize) -> Result<()> {
+    ensure!((2..=128).contains(&n), "paired oracle needs 2..=128 rows to bound logit memory");
+    let pair = graph.pair.as_ref().context("missing paired graph")?;
+    let prefill = || -> Result<()> {
+        for (i, &id) in prompt.iter().enumerate() { graph.run(e, id, i, i + 1 == prompt.len())?; }
+        Ok(())
+    };
+    prefill()?;
+    let mut oracle = Vec::with_capacity(n);
+    let mut serial_elapsed = 0.0;
+    for pos in prompt.len()..prompt.len() + n {
+        let id = graph.lane.greedy()?.0;
+        if id == 200006 { break; }
+        let start = Instant::now();
+        graph.run(e, id, pos, true)?;
+        serial_elapsed += start.elapsed().as_secs_f64();
+        oracle.push((id, graph.lane.scores()?));
+    }
+    ensure!(oracle.len() >= 2, "oracle prompt stopped before 2 verification rows");
+    report_perfect_draft("graph", 1, oracle.len(), serial_elapsed);
+    prefill()?;
+    let mut elapsed = 0.0;
+    for (i, rows) in oracle.chunks_exact(2).enumerate() {
+        let start = Instant::now();
+        pair.run(graph, e, [rows[0].0, rows[1].0], prompt.len() + i * 2)?;
+        elapsed += start.elapsed().as_secs_f64();
+        check_oracle_logits(&graph.lane.scores()?, &rows[0].1)?;
+        check_oracle_logits(&pair.lane.scores()?, &rows[1].1)?;
+    }
+    report_perfect_draft("graph", 2, oracle.len() / 2 * 2, elapsed);
+    Ok(())
+}
+
+fn bench_perfect_draft_serial_engine(e: &mut Engine, prompt: &[u32], n: usize) -> Result<()> {
+    ensure!(e.core_passes == 3, "perfect-draft benchmark requires all three recurrent passes");
+    ensure!((8..=128).contains(&n), "batched oracle needs 8..=128 rows to bound logit memory");
+    let mut scores = None;
+    for (i, &id) in prompt.iter().enumerate() { scores = e.forward(id, i + 1 == prompt.len(), false)?; }
+    let mut next = greedy_index(&scores.context("missing prompt logits")?)?;
+    let checkpoint = e.checkpoint();
+    let mut oracle = Vec::with_capacity(n);
+    let mut serial_elapsed = 0.0;
+    for _ in 0..n {
+        let id = next;
+        if id == 200006 { break; }
+        let start = Instant::now();
+        let scores = e.forward(id, true, false)?.context("missing serial logits")?;
+        serial_elapsed += start.elapsed().as_secs_f64();
+        next = greedy_index(&scores)?;
+        oracle.push((id, scores));
+    }
+    ensure!(oracle.len() >= 8, "oracle prompt stopped before 8 verification rows");
+    let backend = if e.grouped_moe { "layer-major-grouped" } else { "layer-major" };
+    report_perfect_draft(backend, 1, oracle.len(), serial_elapsed);
+    e.rollback(checkpoint);
+    for width in 2..=8 {
+        let checkpoint = e.checkpoint();
+        let mut elapsed = 0.0;
+        for rows in oracle.chunks_exact(width) {
+            let tokens: Vec<_> = rows.iter().map(|row| row.0).collect();
+            let start = Instant::now();
+            let batch = e.forward_many(&tokens, true, true, false)?;
+            elapsed += start.elapsed().as_secs_f64();
+            for (actual, (_, expected)) in batch.iter().zip(rows) {
+                check_oracle_logits(actual.as_deref().context("missing batched logits")?, expected)
+                    .with_context(|| format!("width {width} at position {}", e.pos))?;
+            }
+        }
+        report_perfect_draft(backend, width, oracle.len() / width * width, elapsed);
+        e.rollback(checkpoint);
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct DraftCost {
+    samples: usize,
+    hit_rate: f64,
+    time: f64,
+    cooldown: usize,
 }
 
 #[derive(Default)]
@@ -263,23 +395,40 @@ struct PairStats {
     pairs: usize,
     hits: usize,
     single_time: f64,
-    pair_time: f64,
-    cooldown: usize,
+    drafts: [DraftCost; 2],
+}
+
+fn observe_latency(average: f64, sample: f64, count: usize) -> f64 {
+    if count == 0 { sample } else { 0.75 * average + 0.25 * sample }
 }
 
 impl PairStats {
-    fn allow(&mut self) -> bool {
-        if self.cooldown > 0 { self.cooldown -= 1; return false; }
+    fn allow(&mut self, lookup: bool) -> bool {
+        let draft = &mut self.drafts[usize::from(lookup)];
+        if draft.cooldown > 0 { draft.cooldown -= 1; return false; }
         if self.singles < 2 { return false; }
-        if self.pairs < 2 { return true; }
-        let single = self.single_time/self.singles as f64;
-        if self.pair_time / (self.pairs + self.hits) as f64 <= single { return true; }
-        self.cooldown = 8;
+        if draft.samples >= 2 && draft.time - self.single_time > draft.hit_rate * self.single_time {
+            draft.cooldown = 8;
+        }
         true
+    }
+
+    fn single(&mut self, elapsed: f64) {
+        self.single_time = observe_latency(self.single_time, elapsed, self.singles);
+        self.singles += 1;
+    }
+
+    fn pair(&mut self, lookup: bool, hit: bool, elapsed: f64) {
+        let draft = &mut self.drafts[usize::from(lookup)];
+        draft.time = observe_latency(draft.time, elapsed, draft.samples);
+        draft.hit_rate = observe_latency(draft.hit_rate, if hit { 1.0 } else { 0.0 }, draft.samples);
+        draft.samples += 1;
+        self.pairs += 1;
+        self.hits += usize::from(hit);
     }
 }
 
-fn gx_main(e: &Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, args: &[String], n: usize) -> Result<()> {
+fn gx_main(e: &mut Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, args: &[String], n: usize) -> Result<()> {
     let get = |k: &str| args.iter().position(|x|x==k).and_then(|i|args.get(i+1)).map(String::as_str);
     let temp = get("--temp").unwrap_or("0").parse::<f32>()?;
     let min_p = get("--min-p").unwrap_or("0.05").parse::<f32>()?;
@@ -288,7 +437,12 @@ fn gx_main(e: &Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, args: &
     ensure!(temp.is_finite() && temp >= 0. && (0. ..=1.).contains(&min_p) && penalty.is_finite() && penalty >= 1., "invalid sampler arguments");
     let spec = get("--speculate").unwrap_or("0").parse::<usize>()?;
     ensure!(matches!(spec, 0|2), "graph speculation supports a two-token verification batch");
-    let graph = GxGraph::new(e, spec==2)?;
+    let limit = e.ctx;
+    let perfect = args.iter().any(|a| a == "--bench-perfect-draft");
+    let grow = !perfect && spec == 0 && limit > 1024;
+    if grow { e.ctx = (ids.len()+1).max(512).next_power_of_two().min(limit); }
+    let mut graph = GxGraph::new(e, perfect || spec == 2)?;
+    if perfect { return bench_perfect_draft_graph(&graph, e, ids, n); }
     if args.iter().any(|a|a=="--check-graph-pair") { return validate_pair(&graph,e,ids); }
     let mut output = TokenOutput::new(tok,args.iter().any(|x|x=="--stream"))?;
     let start = Instant::now();
@@ -311,12 +465,20 @@ fn gx_main(e: &Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, args: &
         output.emit(&mut generated,id,score)?;
         if generated.len()==n || id==200006 { break; }
         let pos = ids.len()+generated.len()-1;
+        if grow && pos >= graph.ctx {
+            drop(graph);
+            e.ctx = (e.ctx*2).min(limit);
+            graph = GxGraph::new(e,false)?;
+            for (i,&prior) in ids.iter().chain(&generated[..generated.len()-1]).enumerate() {
+                graph.run(e,prior,i,false)?;
+            }
+        }
         if let Some(pair) = &graph.pair {
             history.push(id);
             if generated.len()+1 < n {
                 let timed=Instant::now();
                 let lookup=lookup_proposal(&history,1).first().copied();
-                let proposal=if (lookup.is_some() || graph.draft.is_some()) && stats.allow() {
+                let proposal=if (lookup.is_some() || graph.draft.is_some()) && stats.allow(lookup.is_some()) {
                     if let Some(guess)=lookup {
                         pair.run(&graph,e,[id,guess],pos)?;
                         Some(guess)
@@ -326,11 +488,9 @@ fn gx_main(e: &Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, args: &
                 } else { None };
                 if let Some(guess)=proposal {
                     let (actual,score) = graph.lane.select(&generated,temp,min_p,penalty,&mut seed)?;
-                    stats.pair_time += timed.elapsed().as_secs_f64();
-                    stats.pairs += 1;
+                    stats.pair(lookup.is_some(), actual == guess, timed.elapsed().as_secs_f64());
                     if actual == guess {
                         output.emit(&mut generated,actual,score)?;
-                        stats.hits += 1;
                         if actual == 200006 { break; }
                         history.push(actual);
                         lane = &pair.lane;
@@ -346,8 +506,7 @@ fn gx_main(e: &Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, args: &
         }
         let timed = Instant::now();
         graph.run(e,id,pos,true)?;
-        stats.single_time += timed.elapsed().as_secs_f64();
-        stats.singles += 1;
+        stats.single(timed.elapsed().as_secs_f64());
         lane = &graph.lane;
     }
     output.finish(&generated)?;
@@ -361,13 +520,20 @@ fn gx_main(e: &Engine, ids: &[u32], tok: Option<&tokenizers::Tokenizer>, args: &
 
 #[test]
 fn speculative_scheduler_samples_serial_and_backs_off() {
-    let mut stats=PairStats::default();
-    assert!(!stats.allow());
-    stats.singles=2; stats.single_time=0.12;
-    assert!(stats.allow());
-    stats.pairs=2; stats.pair_time=0.24;
-    assert!(stats.allow());
-    for _ in 0..8 { assert!(!stats.allow()); }
-    stats.hits=2; stats.pair_time=0.20;
-    assert!(stats.allow());
+    let mut stats = PairStats::default();
+    assert!(!stats.allow(false));
+    stats.single(0.06);
+    stats.single(0.06);
+    assert!(stats.allow(false));
+    stats.pair(false, false, 0.12);
+    stats.pair(false, false, 0.12);
+    assert!(stats.allow(false));
+    assert!(stats.allow(true));
+    for _ in 0..8 { assert!(!stats.allow(false)); }
+    assert!(stats.allow(false));
+    for _ in 0..8 { stats.pair(false, true, 0.08); }
+    for _ in 0..8 { assert!(!stats.allow(false)); }
+    assert!(stats.allow(false));
+    assert_eq!(stats.drafts[0].cooldown, 0);
+    assert_eq!(stats.hits, 8);
 }

@@ -12,6 +12,19 @@ kernel void gx_norm(device const float*x [[buffer(0)]],device const float*w [[bu
     threadgroup float t[4];float ss=0;for(uint i=tid;i<2304;i+=128)ss+=x[i]*x[i];float inv=1.0f/sqrt(gx_sum128(ss,t,sg,lane)/2304.0f+1e-6f);
     for(uint i=tid;i<2304;i+=128)y[i]=(x[i]*inv)*(weighted?w[i]:1.0f);
 }
+#ifdef GX_FUSE_CONTROLLER
+kernel void gx_norm_pair(device const float* x [[buffer(0)]], device const float* message [[buffer(1)]],
+                         device float* output [[buffer(2)]], uint row [[threadgroup_position_in_grid]],
+                         uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                         uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float scratch[4];
+    device const float* input = row == 0 ? x : message;
+    float ss = 0.0f;
+    for (uint i = tid; i < 2304; i += 128) ss += input[i] * input[i];
+    float inv = 1.0f / sqrt(gx_sum128(ss, scratch, sg, lane) / 2304.0f + 1e-6f);
+    for (uint i = tid; i < 2304; i += 128) output[row * 2304 + i] = input[i] * inv;
+}
+#endif
 // Up to four saved normalized depth blocks + the current unnormalized residual.
 kernel void gx_depth(device const float*b0 [[buffer(0)]],device const float*b1 [[buffer(1)]],device const float*b2 [[buffer(2)]],device const float*b3 [[buffer(3)]],device const float*cur [[buffer(4)]],device const float*q [[buffer(5)]],device float*out [[buffer(6)]],constant uint& count [[buffer(7)]],uint tid [[thread_index_in_threadgroup]],uint sg [[simdgroup_index_in_threadgroup]],uint lane [[thread_index_in_simdgroup]]){
     threadgroup float scores[5];threadgroup float inv;threadgroup float weights[5];

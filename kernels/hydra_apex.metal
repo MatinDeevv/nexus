@@ -341,6 +341,12 @@ kernel void fa_clip(device const float* x [[buffer(0)]],device const float* w [[
     float scale=min(1.0f,p.limit/(sqrt(simd_sum(ss))+1e-6f))*p.tau;
     for(uint j=lane;j<p.width;j+=32){uint i=h*p.width+j;y[i]=x[i]*w[i]*scale;}
 }
+kernel void fa_clip_long(device const float* x [[buffer(0)]],device const float* w [[buffer(1)]],device float* y [[buffer(2)]],constant FaClip& p [[buffer(3)]],constant uint& pos [[buffer(4)]],uint h [[threadgroup_position_in_grid]],uint lane [[thread_index_in_simdgroup]]) {
+    float ss=0;
+    for(uint j=lane;j<p.width;j+=32){uint i=h*p.width+j;float a=x[i]*w[i];ss+=a*a;}
+    float scale=min(1.0f,p.limit/(sqrt(simd_sum(ss))+1e-6f))*(1.0f+0.1f*log(max(1.0f,float(pos+1)/8192.0f)));
+    for(uint j=lane;j<p.width;j+=32){uint i=h*p.width+j;y[i]=x[i]*w[i]*scale;}
+}
 struct FaConv {uint width;uint past;uint taps;uint pos;uint value;};
 kernel void fa_conv_cache(device const float* x [[buffer(0)]],device const float* w [[buffer(1)]],device const float* past [[buffer(2)]],device const float* dynamic [[buffer(3)]],device float* cache [[buffer(4)]],constant FaConv& p [[buffer(5)]],uint h [[threadgroup_position_in_grid]],uint lane [[thread_index_in_simdgroup]]) {
     float a[4];float ss=0;
