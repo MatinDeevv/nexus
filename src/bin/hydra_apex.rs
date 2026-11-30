@@ -1,5 +1,4 @@
-#[path = "../inkling_gguf.rs"]
-mod inkling_gguf;
+use hydra_metal::inkling_gguf;
 use anyhow::{anyhow, ensure, Context, Result};
 use inkling_gguf::Gguf;
 use metal::*;
@@ -7,21 +6,26 @@ use std::{env,rc::Rc,path::Path,time::Instant,cell::{RefCell,Cell},collections::
 use foreign_types::{ForeignType,ForeignTypeRef};
 use objc::{msg_send,sel,sel_impl};
 const GRID:&[u8;15360]=include_bytes!("../../kernels/all_iq_grids.bin");
+#[cfg(test)]
 const IQ4:[f32;16]=[-127.,-104.,-83.,-65.,-49.,-35.,-22.,-10.,1.,13.,25.,38.,53.,69.,89.,113.];
+#[cfg(test)]
 const FP4:[f32;8]=[0.,0.5,1.,1.5,2.,3.,4.,6.];
 fn half(h:u16)->f32 {
     let s=if h&32768==0 {1.} else {-1.}; let e=((h>>10)&31) as i32;let m=(h&1023) as f32;
     match e {0=>s*m*2f32.powi(-24),31=>if m==0. {s*f32::INFINITY}else{f32::NAN},_=>s*(1.+m/1024.)*2f32.powi(e-15)}
 }
+#[cfg(test)]
 fn ue4m3(v:u8)->f32 {
     if v==0||v==127 {return 0.;} let e=((v>>3)&15) as i32;let m=(v&7) as f32;
     if e==0 {m*2f32.powi(-9)} else {(1.+m/8.)*2f32.powi(e-7)}
 }
+#[cfg(test)]
 fn nv_block(p:&[u8])->[f32;64] {
     let mut out=[0.;64];
     for s in 0..4 {let d=ue4m3(p[s]);for j in 0..8 {let b=p[4+s*8+j];for h in 0..2 {let c=(b>>(4*h))&15;out[s*16+j+8*h]=d*FP4[(c&7)as usize]*if c&8==0{1.}else{-1.};}}}
     out
 }
+#[cfg(test)]
 fn iq_block(p:&[u8])->[f32;256] {
     let mut out=[0.;256];let d=half(u16::from_le_bytes([p[0],p[1]]));
     for g in 0..8 {let q=&p[2+g*8..10+g*8];let a=u32::from_le_bytes(q[4..8].try_into().unwrap());let scale=d*(0.5+(a>>28)as f32)*0.25;
@@ -31,7 +35,9 @@ fn iq_block(p:&[u8])->[f32;256] {
 fn layout(kind:u32)->Result<(usize,usize)> {Ok(match kind {16=>(256,66),17=>(256,74),18=>(256,98),20=>(32,18),22=>(256,82),40=>(64,36),_=>anyhow::bail!("unsupported expert type {kind}")})}
 fn h16(p:&[u8])->f32 {half(u16::from_le_bytes([p[0],p[1]]))}
 fn sign7(s:u32)->u32{s|((s.count_ones()&1)<<7)}
+#[cfg(test)]
 fn signed(x:f32,s:u32,i:usize)->f32{if s&(1<<i)==0{x}else{-x}}
+#[cfg(test)]
 fn decode(p:&[u8],kind:u32)->Vec<f32>{
     match kind {
         16=>iq_block(p).to_vec(),40=>nv_block(p).to_vec(),
@@ -110,16 +116,11 @@ fn repack_iq_block(p: &[u8], kind: u32, out: &mut [u32]) {
         out[3 + lane] = packed;
     }
 }
-fn cpu(w:&[u8],x:&[f32],kind:u32,rows:usize,stride:usize)->Vec<f32>{
-    let (n,b)=layout(kind).expect("validated expert type");
-    (0..rows).map(|r|{let mut sum=0.0f64;for (k,p) in w[r*stride..(r+1)*stride].chunks_exact(b).enumerate(){let vals=decode(p,kind);for j in 0..n {sum+=vals[j]as f64*x[k*n+j]as f64;}}sum as f32}).collect()
-}
 const D:usize=2304;
 const F:usize=1152;
 const E:usize=128;
 const K:usize=8;
 fn sigmoid(x:f32)->f32 { if x>=0. {1./(1.+(-x).exp())} else {let t=x.exp();t/(1.+t)} }
-fn situ(g:f32,u:f32)->f32 { 4.*(g/4.).tanh()*sigmoid(g)*25.*(u/25.).tanh() }
 fn route(logits:&[f32],bias:&[f32])->Result<Vec<(usize,f32)>> {
     ensure!(logits.len()==E&&bias.len()==E,"wrong router shape");
     ensure!(logits.iter().chain(bias).all(|x|x.is_finite()),"nonfinite router input");
@@ -141,7 +142,7 @@ fn floats(g:&Gguf,name:&str,dims:&[u64])->Result<Vec<f32>> {
 fn scales(g:&Gguf,name:&str)->Result<Vec<f32>> {
     if g.tensors.contains_key(name) {floats(g,name,&[E as u64])} else {Ok(vec![1.;E])}
 }
-struct Packed { bytes:Vec<u8>, rows:usize,cols:usize,stride:usize,kind:u32 }
+struct Packed { bytes:Vec<u8> }
 impl Packed {
     fn load(g:&Gguf,name:&str,cols:usize,rows:usize,ids:&[(usize,f32)])->Result<Self> {
         let t=g.tensors.get(name).with_context(||format!("missing {name}"))?;
@@ -150,10 +151,8 @@ impl Packed {
         ensure!(cols%n==0,"unaligned row");let stride=cols/n*b;let size=rows*stride;
         ensure!(size*E<=t.span,"truncated {name}");let mut bytes=Vec::with_capacity(size*K);
         for &(i,_) in ids {ensure!(i<E,"invalid expert");let start=t.offset+i*size;bytes.extend_from_slice(&g.bytes[start..start+size]);}
-        Ok(Self{bytes,rows,cols,stride,kind:t.kind})
+        Ok(Self{bytes})
     }
-    fn expert(&self,e:usize)->&[u8] {let n=self.rows*self.stride;&self.bytes[e*n..(e+1)*n]}
-    fn params(&self,shared:bool)->[u32;5] {[self.cols as u32,self.rows as u32,self.stride as u32,self.kind,shared as u32]}
 }
 fn buffer<T>(dev:&DeviceRef,data:&[T])->Buffer {dev.new_buffer_with_data(data.as_ptr().cast(),std::mem::size_of_val(data) as u64,MTLResourceOptions::StorageModeShared)}
 fn scratch(dev:&DeviceRef,n:usize)->Buffer {dev.new_buffer((n*4)as u64,MTLResourceOptions::StorageModeShared)}
@@ -188,11 +187,11 @@ fn small_dense(w:&[u8],x:&[f32],r:usize,c:usize)->Vec<f32>{
     let mut y=vec![0.;r];if w.as_ptr().align_offset(std::mem::align_of::<f32>())==0 && !SCALAR_CONTROLLERS.load(std::sync::atomic::Ordering::Relaxed){unsafe{cblas_sgemv(101,111,r as i32,c as i32,1.,w.as_ptr().cast(),c as i32,x.as_ptr(),1,0.,y.as_mut_ptr(),1);}}else{for(i,row)in w.chunks_exact(c*4).enumerate(){y[i]=row.chunks_exact(4).zip(x).map(|(a,b)|f32::from_le_bytes(a.try_into().unwrap())*b).sum();}}y
 }
 static SCALAR_CONTROLLERS:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
-fn dense_layout(kind:u32)->Result<(usize,usize)> {Ok(match kind {0=>(1,4),30=>(1,2),8=>(32,34),12=>(256,144),13=>(256,176),14=>(256,210),_=>anyhow::bail!("unsupported dense type {kind}")})}
+fn dense_layout(kind:u32)->Result<(usize,usize)> {Ok(match kind {0=>(1,4),1=>(1,2),30=>(1,2),8=>(32,34),12=>(256,144),13=>(256,176),14=>(256,210),_=>anyhow::bail!("unsupported dense type {kind}")})}
 fn dense_decode(p:&[u8],kind:u32)->Result<Vec<f32>> {
     let(n,b)=dense_layout(kind)?;ensure!(p.len()==b,"bad dense block");
     let out=(0..n).map(|j|match kind {
-        0=>f32::from_le_bytes(p.try_into().unwrap()),30=>f32::from_bits((u16::from_le_bytes(p.try_into().unwrap())as u32)<<16),
+        0=>f32::from_le_bytes(p.try_into().unwrap()),1=>h16(p),30=>f32::from_bits((u16::from_le_bytes(p.try_into().unwrap())as u32)<<16),
         8=>h16(p)*(p[2+j]as i8)as f32,
         12|13=>{let g=j/32;let s=&p[4..16];let sc=if g<4{s[g]&63}else{(s[g+4]&15)|((s[g-4]>>6)<<4)};let mn=if g<4{s[g+4]&63}else{(s[g+4]>>4)|((s[g]>>6)<<4)};
             let base=if kind==12{16}else{48};let mut q=(p[base+(g/2)*32+j%32]>>(4*(g%2)))&15;if kind==13{q|=((p[16+j%32]>>g)&1)<<4;}
@@ -211,6 +210,7 @@ fn rms(x:&[f32])->Vec<f32>{let d=(dot(x,x)/x.len()as f32+1e-6).sqrt();x.iter().m
 fn norm(x:&[f32],w:&[f32])->Vec<f32>{rms(x).iter().zip(w).map(|(a,b)|a*b).collect()}
 fn add(a:&[f32],b:&[f32])->Vec<f32>{a.iter().zip(b).map(|(x,y)|x+y).collect()}
 fn clip_heads(x:&mut[f32],w:Option<&[f32]>,width:usize,threshold:f32){if let Some(w)=w {for(v,s)in x.iter_mut().zip(w){*v*=s;}}for h in x.chunks_exact_mut(width){let scale=(threshold/(dot(h,h).sqrt()+1e-6)).min(1.);for v in h{*v*=scale;}}}
+#[cfg(test)]
 fn depth_mix(blocks:&[Vec<f32>],cur:&[f32],query:&[f32])->Vec<f32>{
     let states:Vec<_>=blocks.iter().map(|s|rms(s)).chain(std::iter::once(rms(cur))).collect();
     let scores:Vec<_>=states.iter().map(|s|dot(s,query)/(D as f32).sqrt()).collect();let m=scores.iter().copied().fold(f32::NEG_INFINITY,f32::max);
@@ -259,8 +259,8 @@ fn attend(s:&Visit,q:&[f32],r:&[f32],bias:&[f32],sink:&[f32],heads:usize,kv:usiz
 // All weight views borrow the read-only GGUF mapping through Engine<'a>.
 // The mapping is kept alive until every command completes and every view is dropped.
 struct WeightView { buffer:Buffer, offset:u64 }
-struct Timer<'a> { start:Instant, nanos:&'a Cell<u128>, calls:&'a Cell<u64> }
-impl<'a> Timer<'a> { fn new(nanos:&'a Cell<u128>,calls:&'a Cell<u64>)->Self {calls.set(calls.get()+1);Self{start:Instant::now(),nanos,calls}} }
+struct Timer<'a> { start:Instant, nanos:&'a Cell<u128> }
+impl<'a> Timer<'a> { fn new(nanos:&'a Cell<u128>,calls:&'a Cell<u64>)->Self {calls.set(calls.get()+1);Self{start:Instant::now(),nanos}} }
 impl Drop for Timer<'_>{fn drop(&mut self){self.nanos.set(self.nanos.get()+self.start.elapsed().as_nanos());}}
 #[derive(Default)]struct Stats { dense_ns:Cell<u128>,dense_calls:Cell<u64>,moe_ns:Cell<u128>,moe_calls:Cell<u64>,copy_bytes:Cell<u64>,mapped_bytes:Cell<u64> }
 fn dispatch_fast(enc: &ComputeCommandEncoderRef, p: &ComputePipelineStateRef,
@@ -279,6 +279,18 @@ fn encode_fast(cmd: &CommandBufferRef, p: &ComputePipelineStateRef,
 }
 fn encode_apex(cmd:&CommandBufferRef,p:&ComputePipelineStateRef,bufs:&[(&Buffer,u64)],grid:MTLSize,threads:u64){
     let enc=cmd.new_compute_command_encoder();enc.set_compute_pipeline_state(p);for(i,(b,o))in bufs.iter().enumerate(){enc.set_buffer(i as u64,Some(*b),*o);}enc.dispatch_thread_groups(grid,MTLSize::new(threads,1,1));enc.end_encoding();
+}
+// Encode dependent dispatches in one compute pass. Explicit resource barriers
+// retain the original producer/consumer ordering without ending each encoder.
+fn chain_dispatch(enc: &ComputeCommandEncoderRef, p: &ComputePipelineStateRef,
+                  bufs: &[(&Buffer,u64)], grid: MTLSize, threads: u64, groups: bool) {
+    enc.set_compute_pipeline_state(p);
+    for (i, (b, offset)) in bufs.iter().enumerate() {
+        enc.set_buffer(i as u64, Some(*b), *offset);
+    }
+    let size = MTLSize::new(threads, 1, 1);
+    if groups { enc.dispatch_thread_groups(grid, size); }
+    else { enc.dispatch_threads(grid, size); }
 }
 fn map_weight(dev:&DeviceRef,g:&Gguf,offset:usize,len:usize)->Option<WeightView>{
     // Metal requires page-aligned region. Apple Silicon macOS uses 16 KiB pages;
@@ -329,21 +341,55 @@ struct Engine<'a>{g:&'a Gguf,dev:Device,q:CommandQueue,dp:ComputePipelineState,m
     trace_gpu_time: bool,
     spin_wait: bool,
     concurrent_projections: bool,
+    fuse_attention: bool,
+    fa_clip: ComputePipelineState,
+    fa_conv: ComputePipelineState,
+    chain_moe: bool,
     gpu_seconds: Cell<[f64; 5]>,
     gpu_submissions: Cell<[u64; 5]>,
 
 }
 impl<'a> Engine<'a>{
 fn new(g:&'a Gguf,ctx:usize,repack_mib:usize,core_passes:usize)->Result<Self>{
-    for (k,v) in [("block_count",48),("embedding_length",2304),("num_loops",3),("loop.core_start",6),("loop.core_end",18),("expert_count",128),("expert_used_count",8),("expert_feed_forward_length",1152),("vocab_size_unpadded",200058),("attention.sliding_window",1024)]{ensure!(g.uint(&format!("inkling2.{k}"))?==v,"unsupported Inkling metadata: {k}");}
-    ensure!(g.text("general.architecture")?=="inkling2"&&g.tensors.len()==734,"unsupported model layout");ensure!((1..=1024).contains(&ctx),"initial runtime context limit 1024");
+    // NEXUS_LOOP_COMPAT: both representations retain 48 logical visits.
+    let arch = g.text("general.architecture")?;
+    let mainline = arch == "inkling2_loop";
+    ensure!(arch == "inkling2" || mainline, "unsupported model architecture {arch}");
+    ensure!(g.tensors.len() == if mainline { 744 } else { 734 }, "unsupported model layout");
+    for (k,v) in [("embedding_length",2304),("expert_count",128),("expert_used_count",8),("expert_feed_forward_length",1152),("vocab_size_unpadded",200058),("attention.sliding_window",1024)] {
+        ensure!(g.uint(&format!("{arch}.{k}"))? == v, "unsupported Inkling metadata: {k}");
+    }
+    if mainline {
+        for (k,v) in [("block_count",24),("loop.count",3),("loop.start",6),("loop.end",18),("loop.gate_rank",64),("loop.varying",0)] {
+            ensure!(g.uint(&format!("{arch}.{k}"))? == v, "unsupported mainline metadata: {k}");
+        }
+        for (name,t) in &g.tensors {
+            if name.ends_with("_exps.weight") { layout(t.kind).with_context(|| format!("unsupported expert tensor {name}"))?; }
+            else if t.dims.len() == 2 { dense_layout(t.kind).with_context(|| format!("unsupported dense tensor {name}"))?; }
+        }
+    } else {
+        for (k,v) in [("block_count",48),("num_loops",3),("loop.core_start",6),("loop.core_end",18)] {
+            ensure!(g.uint(&format!("{arch}.{k}"))? == v, "unsupported Inkling metadata: {k}");
+        }
+    }
+ensure!((1..=1024).contains(&ctx),"initial runtime context limit 1024");
     ensure!((1..=3).contains(&core_passes), "--apex-core-passes must be 1, 2 or 3");
     let dev=Device::system_default().context("no Metal")?;let source=concat!(include_str!("../../kernels/inkling_expert_probe.metal"),"\n",include_str!("../../kernels/inkling_moe.metal"),"\n",include_str!("../../kernels/inkling_all_moe.metal"),"\n",include_str!("../../kernels/inkling_dense.metal"),"\n",include_str!("../../kernels/hydra_turbo.metal"),"\n",include_str!("../../kernels/hydra_nexus.metal"),"\n",include_str!("../../kernels/hydra_apex.metal"));
     let lib=dev.new_library_with_source(source,&CompileOptions::new()).map_err(|e|anyhow!("Metal compile: {e}"))?;
     let dp=pipeline(&dev,&lib,"hydra_dense")?;let mv=pipeline(&dev,&lib,"expert_all_batch")?;let act=pipeline(&dev,&lib,"situ_batch")?;let mix=pipeline(&dev,&lib,"combine_experts")?;ensure!(dp.thread_execution_width()==32&&mv.thread_execution_width()==32,"expected SIMD32");
     let legacy_dot=env::args().any(|x|x=="--legacy-dot");let fast_dense=pipeline(&dev,&lib,if legacy_dot{"hydra_dense_4rows"}else if env::args().any(|x|x=="--apex-legacy-dense"){"nx_dense_block4"}else{"ap_dense4"})?;let fast_expert=pipeline(&dev,&lib,if legacy_dot{"hydra_expert_indexed_4rows"}else{"nx_expert_block4"})?;
     for p in [&fast_dense,&fast_expert]{ensure!(p.thread_execution_width()==32&&p.max_total_threads_per_threadgroup()>=128,"requires SIMD32 and 128 threads");}
-    let multi_dense=pipeline(&dev,&lib,"nx_dense_multi")?;ensure!(multi_dense.thread_execution_width()==32&&multi_dense.max_total_threads_per_threadgroup()>=128,"multi-vector kernel requires SIMD32");let loop_queries=floats(g,"loop_res_query.weight",&[D as u64,24])?;let loop_kvqueries=floats(g,"loop_kv_res_query.weight",&[D as u64,24])?;let route_gpu=pipeline(&dev,&lib,if env::args().any(|x|x=="--apex-legacy-route"){"nx_route"}else{"ap_route32"})?;let gate_situ=pipeline(&dev,&lib,"nx_gate_situ")?;let attn_tile=pipeline(&dev,&lib,"nx_attn_tile")?;let attn_merge=pipeline(&dev,&lib,"nx_attn_merge")?;
+    let multi_dense=pipeline(&dev,&lib,"nx_dense_multi")?;ensure!(multi_dense.thread_execution_width()==32&&multi_dense.max_total_threads_per_threadgroup()>=128,"multi-vector kernel requires SIMD32");let (loop_queries, loop_kvqueries) = if mainline {
+        let mut qf = Vec::with_capacity(D*24);
+        let mut kv = Vec::with_capacity(D*24);
+        for l in 6..18 {
+            let m = floats(g, &format!("blk.{l}.loop_msg_query.weight"), &[D as u64,4])?;
+            // Mainline rows [Q,K,V,FFN] become old banks [Q,FFN] and [K,V].
+            qf.extend_from_slice(&m[..D]); qf.extend_from_slice(&m[3*D..4*D]);
+            kv.extend_from_slice(&m[D..3*D]);
+        }
+        (qf,kv)
+    } else { (floats(g,"loop_res_query.weight",&[D as u64,24])?,floats(g,"loop_kv_res_query.weight",&[D as u64,24])?) };let route_gpu=pipeline(&dev,&lib,if env::args().any(|x|x=="--apex-legacy-route"){"nx_route"}else{"ap_route32"})?;let gate_situ=pipeline(&dev,&lib,"nx_gate_situ")?;let attn_tile=pipeline(&dev,&lib,"nx_attn_tile")?;let attn_merge=pipeline(&dev,&lib,"nx_attn_merge")?;
     ensure!(gate_situ.thread_execution_width()==32&&gate_situ.max_total_threads_per_threadgroup()>=128&&attn_tile.thread_execution_width()==32&&attn_merge.thread_execution_width()==32,"NEXUS requires SIMD32");
     let ap_down_separate = pipeline(&dev,&lib,"ap_down4")?;let ap_gate=pipeline(&dev,&lib,"ap_gate_pair")?;let ap_down=pipeline(&dev,&lib,"ap_down_mix")?;let ap_head=pipeline(&dev,&lib,"ap_head_pair")?;
     let ap_groups=env::var("HYDRA_APEX_GROUPS").unwrap_or_else(|_|"4".into()).parse::<u64>()?;ensure!([2,4,8].contains(&ap_groups),"HYDRA_APEX_GROUPS must be 2, 4 or 8");for p in [&ap_gate,&ap_head]{ensure!(p.thread_execution_width()==32&&p.max_total_threads_per_threadgroup()>=ap_groups*32,"unsupported APEX tile size");}
@@ -366,6 +412,8 @@ fn new(g:&'a Gguf,ctx:usize,repack_mib:usize,core_passes:usize)->Result<Self>{
         ensure!(repack_layers > 0, "repack budget or Metal headroom is below one layer");
         ensure!(PACKED_IQ_LAYER_BYTES as u64 <= dev.max_buffer_length(), "repack buffer exceeds Metal device limit");
     }
+    let fa_clip=pipeline(&dev,&lib,"fa_clip")?;let fa_conv=pipeline(&dev,&lib,"fa_conv_cache")?;
+    ensure!(fa_clip.thread_execution_width()==32&&fa_conv.thread_execution_width()==32,"fused attention requires SIMD32");
     let grid=buffer(&dev,GRID);let q=dev.new_command_queue();Ok(Self{g,dev,q,dp,mv,act,mix,grid,state:(0..48).map(|_|Visit::default()).collect(),pos:0,ctx,fast_dense,fast_expert,views:RefCell::new(HashMap::new()),stats:Stats::default(),copy_only:env::args().any(|x|x=="--copy-weights"),arena:RefCell::new(HashMap::new()),constants:RefCell::new(HashMap::new()),float_cache:RefCell::new(HashMap::new()),gpu_kv:(0..48).map(|_|None).collect(),multi_dense,loop_queries,loop_kvqueries,route_gpu,gate_situ,attn_tile,attn_merge,ap_down_separate,cpu_attention:env::args().any(|x|x=="--cpu-attention"),cpu_routing:env::args().any(|x|x=="--cpu-routing"),serial_projections:env::args().any(|x|x=="--serial-projections"),gpu_moe_calls:Cell::new(0),attn_calls:Cell::new(0),batch_calls:Cell::new(0),multi_calls:Cell::new(0),arena_allocs:Cell::new(0),ap_gate,ap_down,ap_head,ap_groups,ap_fused,ap_pair,ap_vocab,
         grouped_moe: env::args().any(|arg| arg == "--apex-grouped-moe"),
         group_experts, group_projection, group_situ,
@@ -374,6 +422,9 @@ fn new(g:&'a Gguf,ctx:usize,repack_mib:usize,core_passes:usize)->Result<Self>{
         trace_gpu_time: env::args().any(|arg| arg == "--apex-profile"),
         spin_wait: env::args().any(|arg| arg == "--apex-spin-wait"),
         concurrent_projections: env::args().any(|arg| arg == "--apex-concurrent-projections"),
+        fuse_attention: env::args().any(|arg| arg == "--apex-fused-attention"),
+        fa_clip, fa_conv,
+        chain_moe: env::args().any(|arg| arg == "--apex-chain-moe"),
         gpu_seconds: Cell::new([0.;5]), gpu_submissions: Cell::new([0;5]),
     })
 }
@@ -589,6 +640,46 @@ fn moe_gpu_batch(&self,l:usize,inputs:&[&[f32]])->Result<Option<Vec<Vec<f32>>>>{
     let sn1=name("ffn_gate_up_exps.scale");let sn2=name("ffn_down_exps.scale");let us_all=self.constant(&sn1,&scales(self.g,&sn1)?);let ds_all=self.constant(&sn2,&scales(self.g,&sn2)?);
     let ids=self.slot("moe.ids",slots*4);let rw=self.slot("moe.route",slots*4);let us=self.slot("moe.us",slots*4);let ds=self.slot("moe.ds",slots*4);
     let up_p=self.upload("moe.up.params",&up_params);let dn_p=self.upload("moe.dn.params",&dn_params);let h=self.slot("moe.h",slots*F*4);let dy=self.slot("moe.dy",slots*D*4);let out=self.slot("moe.out",count*D*4);
+    // Keep grouped, repacked and fallback modes on the original path.
+    if self.chain_moe && count == 1 && self.repack_layers == 0 {
+        let cmd = self.q.new_command_buffer();
+        let enc = cmd.new_compute_command_encoder();
+        chain_dispatch(enc, &self.fast_dense,
+            &[(&router,0),(&xb,0),(&logits,0),(&rp,0)],
+            MTLSize::new(E.div_ceil(4) as u64,1,1),128,true);
+        enc.memory_barrier_with_resources(&[&logits]);
+        chain_dispatch(enc, &self.route_gpu,
+            &[(&logits,0),(&bias,0),(&us_all,0),(&ds_all,0),
+              (&ids,0),(&rw,0),(&us,0),(&ds,0)], MTLSize::new(1,1,1),32,true);
+        enc.memory_barrier_with_resources(&[&ids,&rw,&us,&ds]);
+        let gb = [(&up.buffer,up.offset),(&xb,0),(&h,0),(&up_p,0),(&self.grid,0),(&ids,0),(&us,0)];
+        if self.ap_pair {
+            chain_dispatch(enc,&self.ap_gate,&gb,
+                MTLSize::new((F as u64).div_ceil(self.ap_groups),K as u64,1),self.ap_groups*32,true);
+        } else {
+            chain_dispatch(enc,&self.gate_situ,&gb,
+                MTLSize::new(F.div_ceil(4) as u64,K as u64,1),128,true);
+        }
+        enc.memory_barrier_with_resources(&[&h]);
+        if self.ap_fused {
+            chain_dispatch(enc,&self.ap_down,
+                &[(&dn.buffer,dn.offset),(&h,0),(&out,0),(&dn_p,0),(&self.grid,0),(&ids,0),(&ds,0),(&rw,0)],
+                MTLSize::new(D as u64,1,1),256,true);
+        } else {
+            chain_dispatch(enc,&self.ap_down_separate,
+                &[(&dn.buffer,dn.offset),(&h,0),(&dy,0),(&dn_p,0),(&self.grid,0),(&ids,0)],
+                MTLSize::new(D.div_ceil(4) as u64,K as u64,1),128,true);
+            enc.memory_barrier_with_resources(&[&dy]);
+            chain_dispatch(enc,&self.mix,&[(&dy,0),(&ds,0),(&rw,0),(&out,0)],
+                MTLSize::new(D as u64,1,1),32,false);
+        }
+        enc.end_encoding();
+        self.complete(cmd,"GPU MoE")?;
+        let values=read_f32(&out,D);
+        ensure!(values.iter().all(|x|x.is_finite()),"nonfinite chained GPU MoE {l}");
+        self.gpu_moe_calls.set(self.gpu_moe_calls.get()+1);
+        return Ok(Some(vec![values]));
+    }
     let cmd = self.q.new_command_buffer();
     for token in 0..count {
         let input_offset = (token * D * 4) as u64;
@@ -751,6 +842,48 @@ fn project_visit(&self,visit:usize,preps:&[VisitPrep])->Result<Vec<Vec<Vec<f32>>
     }
     Ok(out)
 }
+// Single-token path. Retain raw convolution history on the CPU for compatibility
+// with the existing batch and rollback paths. No readback between projections and attention.
+fn fused_attention_visit(&mut self, visit:usize, prep:&VisitPrep, pos:usize) -> Result<Option<Vec<f32>>> {
+    if !self.fuse_attention || self.cpu_attention || self.serial_projections || self.copy_only {return Ok(None);}
+    let _pool=AutoreleasePool::new();
+    let l=inkling_gguf::physical_layer(visit).context("invalid layer")?;
+    let name=|s:&str|format!("blk.{l}.{s}");
+    let names=[name("attn_q.weight"),name("attn_k.weight"),name("attn_v.weight"),name("attn_rel.weight"),name("attn_sink_proj.weight"),name("attn_gate.weight"),name("attn_k_conv_proj.weight"),name("attn_v_conv_proj.weight")];
+    let inputs=[0usize,1,2,0,0,0,1,2];let count=if prep.swa{6}else{8};
+    let mut shapes=Vec::with_capacity(count);
+    for j in 0..count {let(w,c,r,s,k)=dense_span(self.g,&names[j])?;ensure!(prep.inp[if prep.shared{0}else{inputs[j]}].len()==c,"fused projection input");self.prepare_view(&names[j],w.len())?;shapes.push((c,r,s,k));}
+    let oname=name("attn_output.weight");let(ow,oc,orows,os,ok)=dense_span(self.g,&oname)?;self.prepare_view(&oname,ow.len())?;
+    if !{let views=self.views.borrow();names[..count].iter().chain(std::iter::once(&oname)).all(|n|matches!(views.get(n),Some(Some(_))))}{return Ok(None);}
+    let qn=shapes[0].1;let width=shapes[1].1;let heads=qn/128;let kv=width/128;
+    ensure!(pos<self.ctx&&heads>0&&kv>0&&heads%kv==0&&qn%128==0&&width%128==0&&shapes[2].1==width&&shapes[3].1==heads*16&&shapes[4].1==heads&&shapes[5].1==qn&&oc==qn,"fused attention shape");
+    if self.gpu_kv[visit].is_none(){self.gpu_kv[visit]=Some(KvGpu{key:scratch(&self.dev,self.ctx*width),value:scratch(&self.dev,self.ctx*width),width});}
+    let cache=self.gpu_kv[visit].as_ref().unwrap();ensure!(cache.width==width,"KV width changed");
+    let cmd=self.q.new_command_buffer();
+    let mut results=Vec::with_capacity(count);
+    let mut ins=Vec::new();for j in 0..if prep.shared{1}else{3}{ins.push(self.upload(&format!("fa.input.{j}"),&prep.inp[j]));}
+    {
+        let views=self.views.borrow();let enc=cmd.new_compute_command_encoder();
+        for j in 0..count {let(c,r,s,k)=shapes[j];let view=views[&names[j]].as_ref().unwrap();let x=&ins[if prep.shared{0}else{inputs[j]}];let params=self.upload(&format!("fa.proj.params.{j}"),&[c as u32,r as u32,s as u32,k]);let y=self.slot(&format!("fa.proj.{j}"),r*4);dispatch_fast(enc,&self.fast_dense,&[(&view.buffer,view.offset),(x,0),(&y,0),(&params,0)],MTLSize::new(r.div_ceil(4)as u64,1,1));results.push(y);}
+        enc.end_encoding();
+    }
+    let tau=if prep.swa{1.0}else{1.+0.1*((pos+1)as f32/8192.).max(1.).ln()};
+    let mut clipped=Vec::new();
+    for (j,n,limit,head_width) in [(0usize,qn,22.6274166f32,128usize),(3,heads*16,8.,16)] {
+        let nm=name(if j==0{"attn_q_clip.weight"}else{"attn_rel_clip.weight"});let weights=self.f(&nm)?;ensure!(weights.len()==n,"clip shape");let w=self.constant(&nm,&weights);let y=self.slot(&format!("fa.clip.{j}"),n*4);let p=self.upload(&format!("fa.clip.params.{j}"),&[head_width as u32,limit.to_bits(),tau.to_bits()]);encode_apex(cmd,&self.fa_clip,&[(&results[j],0),(&w,0),(&y,0),(&p,0)],MTLSize::new((n/head_width)as u64,1,1),32);clipped.push(y);
+    }
+    for j in 0..2 {let nm=name(if j==0{"attn_k_conv.weight"}else{"attn_v_conv.weight"});let wv=self.f(&nm)?;ensure!(wv.len()==4*width,"fused convolution weight shape");let w=self.constant(&nm,&wv);let past=if j==0{&self.state[visit].kc.past}else{&self.state[visit].vc.past};ensure!(past.len()<=3&&past.iter().all(|v|v.len()==width),"fused history shape");let mut flat=vec![0f32;3*width];for (i,v) in past.iter().enumerate(){flat[i*width..(i+1)*width].copy_from_slice(v);}let hist=self.upload(&format!("fa.hist.{j}"),&flat);let taps=if prep.swa{0}else{ensure!(shapes[6+j].1%4==0&&shapes[6+j].1>0&&width%(shapes[6+j].1/4)==0,"dynamic convolution shape");shapes[6+j].1/4};let dynamic=if prep.swa{&results[1+j]}else{&results[6+j]};let out=if j==0{&cache.key}else{&cache.value};let p=self.upload(&format!("fa.conv.params.{j}"),&[width as u32,past.len()as u32,taps as u32,pos as u32,j as u32]);encode_apex(cmd,&self.fa_conv,&[(&results[1+j],0),(&w,0),(&hist,0),(dynamic,0),(out,0),(&p,0)],MTLSize::new(kv as u64,1,1),32);}
+    let n=pos+1;let tiles=n.div_ceil(32);let bn=name("attn_rel_bias.weight");let bv=self.f(&bn)?;ensure!(bv.len()%16==0,"relative bias shape");let bias=self.constant(&bn,&bv);let partial=self.slot("fa.partial",heads*tiles*130*4);let a=self.slot("fa.attn",qn*4);let p=self.upload("fa.attn.params",&[n as u32,heads as u32,kv as u32,(bv.len()/16)as u32,tiles as u32]);
+    encode(cmd,&self.attn_tile,&[&cache.key,&cache.value,&clipped[0],&clipped[1],&bias,&partial,&p],MTLSize::new(heads as u64,tiles as u64,1),true);
+    encode(cmd,&self.attn_merge,&[&partial,&results[4],&results[5],&a,&p],MTLSize::new(heads as u64,1,1),true);
+    let out=self.slot("fa.out",orows*4);let p=self.upload("fa.out.params",&[oc as u32,orows as u32,os as u32,ok]);{
+        let views=self.views.borrow();let v=views[&oname].as_ref().unwrap();encode_fast(cmd,&self.fast_dense,&[(&v.buffer,v.offset),(&a,0),(&out,0),(&p,0)],MTLSize::new(orows.div_ceil(4)as u64,1,1));}
+    self.complete(cmd,"tiled attention")?;
+    let y=read_f32(&out,orows);ensure!(y.iter().all(|v|v.is_finite()),"nonfinite fused attention");
+    for j in 0..2 {let raw=read_f32(&results[1+j],width);ensure!(raw.iter().all(|v|v.is_finite()),"nonfinite raw convolution");let past=if j==0{&mut self.state[visit].kc.past}else{&mut self.state[visit].vc.past};past.insert(0,Rc::from(raw));past.truncate(3);}
+    self.attn_calls.set(self.attn_calls.get()+1);self.batch_calls.set(self.batch_calls.get()+1);Ok(Some(y))
+}
+
 fn attend_visit(&mut self, swa: bool, projected: Vec<Vec<f32>>, visit: usize, pos: usize, project_output: bool) -> Result<Vec<f32>> {
     let _pool = AutoreleasePool::new();
     let l = inkling_gguf::physical_layer(visit).context("invalid layer")?;
@@ -869,7 +1002,7 @@ fn forward_many(&mut self, tokens: &[u32], all_logits: bool, last_logits: bool, 
 fn forward_recording(&mut self,tokens:&[u32],all_logits:bool,last_logits:bool,trace:bool,
     mut prefixes: Option<&mut [VisitPrefixes]>) -> Result<Vec<Option<Vec<f32>>>> {
     let _pool=AutoreleasePool::new();ensure!(!tokens.is_empty()&&self.pos.checked_add(tokens.len()).context("position overflow")?<=self.ctx,"context exhausted");let base=self.pos;let mut work=tokens.iter().map(|&t|self.start_token(t)).collect::<Result<Vec<_>>>()?;
-    for visit in (0..6 + self.core_passes * 12).chain(42..48) {let _visit_pool=AutoreleasePool::new();let preps=work.iter_mut().map(|w|self.prepare_visit(w,visit)).collect::<Result<Vec<_>>>()?;let projected=self.project_visit(visit,&preps)?;self.finish_visit_batch(&mut work, preps, projected, visit, base, trace, prefixes.as_deref_mut().map(|p| &mut p[visit]))?;}
+    for visit in (0..6 + self.core_passes * 12).chain(42..48) {let _visit_pool=AutoreleasePool::new();let preps=work.iter_mut().map(|w|self.prepare_visit(w,visit)).collect::<Result<Vec<_>>>()?;if work.len()==1 && prefixes.is_none() {if let Some(attention)=self.fused_attention_visit(visit,&preps[0],base)?{let l=inkling_gguf::physical_layer(visit).context("invalid layer")?;let input=self.prepare_ffn(&mut work[0],preps.into_iter().next().unwrap(),&attention,visit,l)?;let ffn=self.moe(l,&input)?;self.finish_ffn(&mut work[0],&ffn,visit,l,trace)?;continue;}}let projected=self.project_visit(visit,&preps)?;self.finish_visit_batch(&mut work, preps, projected, visit, base, trace, prefixes.as_deref_mut().map(|p| &mut p[visit]))?;}
     self.pos+=tokens.len();let len=work.len();if all_logits&&len>1{let final_q=self.f("output_res_query.weight")?;let final_norm=self.f("output_norm.weight")?;let hidden:Vec<_>=work.iter().map(|w|norm(&depth_mix_cached(&w.blocks,&w.cur,&final_q),&final_norm)).collect();let mut out=Vec::with_capacity(len);for group in hidden.chunks(8){for mut logits in self.dense_multi("output.weight",group)?{ensure!(logits.len()==201024,"output vocabulary mismatch");logits.truncate(200058);for v in &mut logits{*v=30.*(*v/30.).tanh();}out.push(Some(logits));}}return Ok(out);}work.into_iter().enumerate().map(|(i,w)|if all_logits||(last_logits&&i+1==len){self.finish(w).map(Some)}else{Ok(None)}).collect()
 }
 fn forward(&mut self,token:u32,logits:bool,trace:bool)->Result<Option<Vec<f32>>>{Ok(self.forward_many(&[token],false,logits,trace)?.pop().unwrap())}
@@ -967,6 +1100,7 @@ fn greedy_index(scores: &[f32]) -> Result<u32> {
     }
     Ok(best_index as u32)
 }
+include!("../nexus_graph.inc.rs");
 fn main()->Result<()> {
     let _pool=AutoreleasePool::new();let args:Vec<String>=env::args().collect();ensure!(args.len()>=3,"usage: hydra_apex MODEL --ids 1,2 [--n 1] [--ctx 256] [--trace] [--logits path] | --text PROMPT --tokenizer tokenizer.json | --oracle fixtures.json");let get=|key:&str|args.iter().position(|x|x==key).and_then(|i|args.get(i+1)).map(String::as_str);
     SCALAR_CONTROLLERS.store(args.iter().any(|x|x=="--scalar-controllers"),std::sync::atomic::Ordering::Relaxed);let ctx=get("--ctx").unwrap_or("256").parse::<usize>()?;let n=get("--n").unwrap_or("1").parse::<usize>()?;let trace=args.iter().any(|x|x=="--trace");let g=Gguf::open(Path::new(&args[1]))?;let repack_mib = get("--apex-repack-mib").unwrap_or("0").parse::<usize>()?;
@@ -975,6 +1109,7 @@ fn main()->Result<()> {
     if args.iter().any(|x|x=="--self-test-apex"){return apex_layer_tests(&mut e);}if args.iter().any(|x|x=="--self-test-gpu"){return nexus_gpu_tests(&mut e);}if args.iter().any(|x|x=="--self-test-state"){return nexus_state_tests(&mut e);}if let Some(path)=get("--oracle"){return dense_oracle(&e,path);}
     let tok=if let Some(p)=get("--tokenizer"){let t=tokenizers::Tokenizer::from_file(p).map_err(|x|anyhow!("tokenizer: {x}"))?;ensure!(t.get_vocab_size(true)==200058,"tokenizer vocabulary mismatch");Some(t)}else{None};
     let ids:Vec<u32>=if let Some(s)=get("--ids"){s.split(',').map(|x|x.trim().parse::<u32>()).collect::<std::result::Result<_,_>>()?}else{let text=get("--text").context("missing prompt")?;tok.as_ref().context("--text requires --tokenizer")?.encode(text,false).map_err(|x|anyhow!("tokenize: {x}"))?.get_ids().to_vec()};ensure!(!ids.is_empty()&&n>0&&ids.len().checked_add(n).context("length overflow")?<=ctx,"prompt + generation exceeds context");
+    if args.iter().any(|x|x=="--apex-graph"){return gx_main(&e,&ids,tok.as_ref(),&args,n);}
     eprintln!("HYDRA APEX | {} prompt tokens | {n} requested new tokens | {} | core_passes={} simdgroups={} fused_down={} paired_gate={} paired_head={}",ids.len(),e.dev.name(),e.core_passes,e.ap_groups,e.ap_fused,e.ap_pair,e.ap_vocab);let start=Instant::now();let batch=get("--prefill-batch").unwrap_or("8").parse::<usize>()?;ensure!((1..=32).contains(&batch),"prefill batch must be 1..32");let mut last=None;let mut done=0;for chunk in ids.chunks(batch){done+=chunk.len();last=e.forward_many(chunk,false,done==ids.len(),trace)?.pop().unwrap();eprintln!("prefill {}/{}",done,ids.len());}let mut scores=last.context("no logits")?;eprintln!("prefill elapsed {:.3}s",start.elapsed().as_secs_f64());
     if let Some(p)=get("--logits"){serde_json::to_writer(std::fs::File::create(p)?,&scores)?;}
     let temp=get("--temp").unwrap_or("0").parse::<f32>()?;let min_p=get("--min-p").unwrap_or("0.05").parse::<f32>()?;let penalty=get("--repeat-penalty").unwrap_or("1").parse::<f32>()?;let mut seed=get("--seed").unwrap_or("42").parse::<u64>()?.max(1);ensure!(temp.is_finite()&&temp>=0.&&(0. ..=1.).contains(&min_p)&&penalty.is_finite()&&penalty>=1.,"invalid sampler arguments");

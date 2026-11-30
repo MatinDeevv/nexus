@@ -1,5 +1,4 @@
-#[path = "../inkling_gguf.rs"]
-mod inkling_gguf;
+use hydra_metal::inkling_gguf;
 use anyhow::{anyhow, ensure, Context, Result};
 use inkling_gguf::{Gguf, physical_layer};
 use metal::*;

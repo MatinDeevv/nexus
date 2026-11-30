@@ -1,62 +1,20 @@
-#[path = "../inkling_gguf.rs"]
-mod inkling_gguf;
+use hydra_metal::inkling_gguf;
 use anyhow::{anyhow, ensure, Context, Result};
 use inkling_gguf::Gguf;
 use metal::*;
 use std::{env,path::Path,time::Instant};
 const GRID:&[u8;15360]=include_bytes!("../../kernels/all_iq_grids.bin");
-const IQ4:[f32;16]=[-127.,-104.,-83.,-65.,-49.,-35.,-22.,-10.,1.,13.,25.,38.,53.,69.,89.,113.];
-const FP4:[f32;8]=[0.,0.5,1.,1.5,2.,3.,4.,6.];
 fn half(h:u16)->f32 {
     let s=if h&32768==0 {1.} else {-1.}; let e=((h>>10)&31) as i32;let m=(h&1023) as f32;
     match e {0=>s*m*2f32.powi(-24),31=>if m==0. {s*f32::INFINITY}else{f32::NAN},_=>s*(1.+m/1024.)*2f32.powi(e-15)}
 }
-fn ue4m3(v:u8)->f32 {
-    if v==0||v==127 {return 0.;} let e=((v>>3)&15) as i32;let m=(v&7) as f32;
-    if e==0 {m*2f32.powi(-9)} else {(1.+m/8.)*2f32.powi(e-7)}
-}
-fn nv_block(p:&[u8])->[f32;64] {
-    let mut out=[0.;64];
-    for s in 0..4 {let d=ue4m3(p[s]);for j in 0..8 {let b=p[4+s*8+j];for h in 0..2 {let c=(b>>(4*h))&15;out[s*16+j+8*h]=d*FP4[(c&7)as usize]*if c&8==0{1.}else{-1.};}}}
-    out
-}
-fn iq_block(p:&[u8])->[f32;256] {
-    let mut out=[0.;256];let d=half(u16::from_le_bytes([p[0],p[1]]));
-    for g in 0..8 {let q=&p[2+g*8..10+g*8];let a=u32::from_le_bytes(q[4..8].try_into().unwrap());let scale=d*(0.5+(a>>28)as f32)*0.25;
-        for l in 0..4 {let s=(a>>(7*l))&127;let signs=s|((s.count_ones()&1)<<7);for j in 0..8 {out[g*32+l*8+j]=scale*GRID[q[l]as usize*8+j]as f32*if signs&(1<<j)==0 {1.}else{-1.};}}
-    }out
-}
 fn layout(kind:u32)->Result<(usize,usize)> {Ok(match kind {16=>(256,66),17=>(256,74),18=>(256,98),20=>(32,18),22=>(256,82),40=>(64,36),_=>anyhow::bail!("unsupported expert type {kind}")})}
 fn h16(p:&[u8])->f32 {half(u16::from_le_bytes([p[0],p[1]]))}
-fn sign7(s:u32)->u32{s|((s.count_ones()&1)<<7)}
-fn signed(x:f32,s:u32,i:usize)->f32{if s&(1<<i)==0{x}else{-x}}
-fn decode(p:&[u8],kind:u32)->Vec<f32>{
-    match kind {
-        16=>iq_block(p).to_vec(),40=>nv_block(p).to_vec(),
-        20=>(0..32).map(|j|h16(p)*IQ4[((p[2+j%16]>>(4*(j/16)))&15)as usize]).collect(),
-        17|22|18=>{
-            let d=h16(p);let mut out=vec![0.;256];
-            for g in 0..32 {let i=g*8;match kind {
-                17=>{let q=u16::from_le_bytes([p[2+2*g],p[3+2*g]])as usize;let sc=(p[66+i/32]>>(4*((i%32)/16)))&15;let scale=d*(0.5+sc as f32)*0.25;
-                    for j in 0..8 {out[i+j]=signed(scale*GRID[2048+(q&511)*8+j]as f32,sign7((q>>9)as u32),j);}},
-                22=>{let q=p[2+g]as usize|((((p[66+g/4]>>(2*(g%4)))&3)as usize)<<8);let sc=(p[74+i/32]>>(4*((i%32)/16)))&15;let scale=d*(0.5+sc as f32)*0.25;
-                    for j in 0..8 {out[i+j]=signed(scale*GRID[6144+q*8+j]as f32,p[34+g]as u32,j);}},
-                18=>{let a=u32::from_le_bytes(p[66+4*(i/32)..70+4*(i/32)].try_into().unwrap());let s=sign7((a>>(7*(g%4)))&127);let scale=d*(0.5+(a>>28)as f32)*0.5;
-                    for j in 0..8 {let k=i+j;out[k]=signed(scale*GRID[14336+p[2+k/4]as usize*4+k%4]as f32,s,j);}},_=>unreachable!()}}
-            out
-        },_=>unreachable!()
-    }
-}
-fn cpu(w:&[u8],x:&[f32],kind:u32,rows:usize,stride:usize)->Vec<f32>{
-    let (n,b)=layout(kind).expect("validated expert type");
-    (0..rows).map(|r|{let mut sum=0.0f64;for (k,p) in w[r*stride..(r+1)*stride].chunks_exact(b).enumerate(){let vals=decode(p,kind);for j in 0..n {sum+=vals[j]as f64*x[k*n+j]as f64;}}sum as f32}).collect()
-}
 const D:usize=2304;
 const F:usize=1152;
 const E:usize=128;
 const K:usize=8;
 fn sigmoid(x:f32)->f32 { if x>=0. {1./(1.+(-x).exp())} else {let t=x.exp();t/(1.+t)} }
-fn situ(g:f32,u:f32)->f32 { 4.*(g/4.).tanh()*sigmoid(g)*25.*(u/25.).tanh() }
 fn route(logits:&[f32],bias:&[f32])->Result<Vec<(usize,f32)>> {
     ensure!(logits.len()==E&&bias.len()==E,"wrong router shape");
     ensure!(logits.iter().chain(bias).all(|x|x.is_finite()),"nonfinite router input");
@@ -89,7 +47,6 @@ impl Packed {
         for &(i,_) in ids {ensure!(i<E,"invalid expert");let start=t.offset+i*size;bytes.extend_from_slice(&g.bytes[start..start+size]);}
         Ok(Self{bytes,rows,cols,stride,kind:t.kind})
     }
-    fn expert(&self,e:usize)->&[u8] {let n=self.rows*self.stride;&self.bytes[e*n..(e+1)*n]}
     fn params(&self,shared:bool)->[u32;5] {[self.cols as u32,self.rows as u32,self.stride as u32,self.kind,shared as u32]}
 }
 fn buffer<T>(dev:&DeviceRef,data:&[T])->Buffer {dev.new_buffer_with_data(data.as_ptr().cast(),std::mem::size_of_val(data) as u64,MTLResourceOptions::StorageModeShared)}
