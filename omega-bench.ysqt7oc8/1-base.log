@@ -1,0 +1,105 @@
+NEXUS GRAPH compiled 1727 visit dispatches + 3 head dispatches; 1 command buffer/token
+prefill elapsed 1.080s
+token 1 = 68014 logit=27.877741
+token 2 = 42720 logit=23.589327
+token 3 = 68963 logit=26.556448
+token 4 = 149880 logit=28.592951
+token 5 = 153119 logit=26.442053
+token 6 = 82656 logit=22.249180
+token 7 = 149914 logit=27.355759
+token 8 = 151533 logit=25.978540
+token 9 = 154481 logit=26.708122
+token 10 = 149881 logit=28.735487
+token 11 = 151352 logit=26.272772
+token 12 = 154703 logit=24.986872
+token 13 = 149890 logit=27.790972
+token 14 = 153650 logit=26.353193
+token 15 = 149876 logit=27.879829
+token 16 = 152095 logit=26.042103
+token 17 = 149879 logit=28.765306
+token 18 = 151352 logit=25.427458
+token 19 = 173981 logit=24.769989
+token 20 = 13 logit=28.816265
+token 21 = 149954 logit=26.932730
+token 22 = 150744 logit=26.142742
+token 23 = 151044 logit=26.165771
+token 24 = 11 logit=29.470636
+token 25 = 149916 logit=28.298025
+token 26 = 153119 logit=25.718596
+token 27 = 31708 logit=26.030609
+token 28 = 149884 logit=28.170240
+token 29 = 149878 logit=28.616480
+token 30 = 151086 logit=25.666939
+token 31 = 149890 logit=27.796343
+token 32 = 11 logit=26.045910
+token 33 = 150075 logit=27.257240
+token 34 = 170683 logit=25.599470
+token 35 = 149910 logit=28.649376
+token 36 = 149878 logit=29.060230
+token 37 = 151352 logit=26.886963
+token 38 = 156423 logit=26.238543
+token 39 = 11 logit=29.242981
+token 40 = 150130 logit=26.379025
+token 41 = 151122 logit=26.832083
+token 42 = 149881 logit=26.240486
+token 43 = 156919 logit=25.069044
+token 44 = 150022 logit=26.976044
+token 45 = 149935 logit=27.942335
+token 46 = 149881 logit=28.189293
+token 47 = 151390 logit=27.457434
+token 48 = 13 logit=29.326313
+token 49 = 149917 logit=28.812178
+token 50 = 186676 logit=27.131651
+token 51 = 149884 logit=27.445883
+token 52 = 149876 logit=28.069931
+token 53 = 160757 logit=26.320494
+token 54 = 150935 logit=25.332872
+token 55 = 149910 logit=27.813755
+token 56 = 149984 logit=28.129623
+token 57 = 149876 logit=29.229244
+token 58 = 153119 logit=28.127508
+token 59 = 31708 logit=23.634888
+token 60 = 149884 logit=27.955383
+token 61 = 191718 logit=25.618649
+token 62 = 150450 logit=27.744749
+token 63 = 149928 logit=27.764194
+token 64 = 156423 logit=28.016996
+token 65 = 13 logit=29.418417
+token 66 = 68014 logit=29.680130
+token 67 = 1219 logit=27.523426
+token 68 = 151012 logit=26.271528
+token 69 = 149928 logit=28.524647
+token 70 = 151788 logit=27.940760
+token 71 = 11 logit=27.637020
+token 72 = 150592 logit=28.485659
+token 73 = 6 logit=28.052708
+token 74 = 82 logit=27.851164
+token 75 = 150476 logit=26.984398
+token 76 = 149878 logit=29.145327
+token 77 = 150744 logit=28.104568
+token 78 = 150438 logit=28.818142
+token 79 = 13 logit=27.776070
+token 80 = 168502 logit=26.330042
+token 81 = 149961 logit=28.407202
+token 82 = 149952 logit=28.300507
+token 83 = 149878 logit=29.209085
+token 84 = 220 logit=27.840487
+token 85 = 17 logit=27.708632
+token 86 = 87 logit=26.813511
+token 87 = 17 logit=27.345047
+token 88 = 151246 logit=26.048321
+token 89 = 149897 logit=28.099152
+token 90 = 11 logit=26.887222
+token 91 = 149984 logit=26.799759
+token 92 = 154149 logit=28.197750
+token 93 = 149878 logit=29.176596
+token 94 = 151352 logit=27.367104
+token 95 = 156423 logit=26.497749
+token 96 = 13 logit=28.284410
+text: 
+
+Eigenvalues and eigenvectors are fundamental concepts in linear algebra that describe the behavior of linear transformations. In simple terms, an eigenvector is a vector that, when transformed by a linear transformation, only changes in magnitude but not in direction. The eigenvalue is the scalar factor by which the eigenvector is scaled during this transformation.
+
+To understand this relationship, let's consider a simple example. Suppose we have a 2x2 matrix A, which represents a linear transformation.
+generated 96 token IDs; decode loop 5.489523s (first token comes from prefill)
+APEX generation 17.306 t/s

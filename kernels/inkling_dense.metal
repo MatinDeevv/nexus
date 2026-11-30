@@ -3,6 +3,7 @@ inline uint k_scale(device const uchar* s,uint g) {return g<4 ? (s[g]&63) : ((s[
 inline uint k_min(device const uchar* s,uint g) {return g<4 ? (s[g+4]&63) : ((s[g+4]>>4)|((s[g]>>6)<<4));}
 inline float dense_value(device const uchar* w,uint i,uint kind) {
     if(kind==0) return as_type<float>(read32(w+4*i));
+    if(kind==1) return h16(w+2*i);
     if(kind==30) return as_type<float>(read16(w+2*i)<<16);
     if(kind==8) {device const uchar* p=w+(i/32)*34;return h16(p)*float(as_type<char>(p[2+i%32]));}
     if(kind==12 || kind==13) {

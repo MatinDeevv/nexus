@@ -1,0 +1,105 @@
+NEXUS GRAPH compiled 1727 visit dispatches + 3 head dispatches; 1 command buffer/token
+prefill elapsed 1.328s
+token 1 = 68014 logit=27.694124
+token 2 = 32 logit=24.678907
+token 3 = 151086 logit=27.992119
+token 4 = 149884 logit=29.098356
+token 5 = 149878 logit=28.583946
+token 6 = 155017 logit=25.538063
+token 7 = 150570 logit=25.385941
+token 8 = 149890 logit=27.631796
+token 9 = 150008 logit=26.405418
+token 10 = 150334 logit=27.177876
+token 11 = 156919 logit=27.194201
+token 12 = 149880 logit=29.016813
+token 13 = 151390 logit=26.533632
+token 14 = 13 logit=28.613125
+token 15 = 150129 logit=28.227571
+token 16 = 149951 logit=27.183321
+token 17 = 149895 logit=27.987143
+token 18 = 156557 logit=26.625210
+token 19 = 149891 logit=27.781614
+token 20 = 149916 logit=28.105757
+token 21 = 160995 logit=24.986959
+token 22 = 150299 logit=23.975775
+token 23 = 149879 logit=28.913771
+token 24 = 150920 logit=26.495600
+token 25 = 11 logit=28.146841
+token 26 = 150147 logit=26.671642
+token 27 = 149891 logit=27.507423
+token 28 = 196976 logit=28.139637
+token 29 = 87 logit=26.899088
+token 30 = 11 logit=28.896372
+token 31 = 149889 logit=27.309872
+token 32 = 11 logit=29.405539
+token 33 = 149948 logit=27.270260
+token 34 = 8 logit=29.223614
+token 35 = 11 logit=28.626122
+token 36 = 150207 logit=27.951263
+token 37 = 150154 logit=28.732029
+token 38 = 150107 logit=27.524553
+token 39 = 154149 logit=27.680199
+token 40 = 149876 logit=28.570835
+token 41 = 156919 logit=26.619616
+token 42 = 149879 logit=28.086206
+token 43 = 149876 logit=29.067234
+token 44 = 151086 logit=28.052536
+token 45 = 149881 logit=28.017567
+token 46 = 149878 logit=27.948420
+token 47 = 150995 logit=23.713326
+token 48 = 151390 logit=26.375883
+token 49 = 13 logit=29.188839
+token 50 = 150194 logit=27.331377
+token 51 = 150438 logit=28.174803
+token 52 = 11 logit=29.188763
+token 53 = 149876 logit=27.945704
+token 54 = 156036 logit=26.797626
+token 55 = 149879 logit=28.531185
+token 56 = 149916 logit=27.314346
+token 57 = 150570 logit=23.605936
+token 58 = 149951 logit=27.639252
+token 59 = 149895 logit=28.437422
+token 60 = 156557 logit=27.232819
+token 61 = 149891 logit=28.858315
+token 62 = 149878 logit=29.242008
+token 63 = 151086 logit=27.820705
+token 64 = 11 logit=28.878786
+token 65 = 149899 logit=27.836069
+token 66 = 149876 logit=28.652750
+token 67 = 156919 logit=28.864508
+token 68 = 160998 logit=27.437202
+token 69 = 149876 logit=28.483934
+token 70 = 151918 logit=27.594391
+token 71 = 149879 logit=29.090649
+token 72 = 149876 logit=29.174604
+token 73 = 150570 logit=26.727669
+token 74 = 149880 logit=29.342775
+token 75 = 149876 logit=29.305822
+token 76 = 151390 logit=28.699541
+token 77 = 160998 logit=27.548754
+token 78 = 149876 logit=28.720266
+token 79 = 151390 logit=26.008146
+token 80 = 149879 logit=28.782526
+token 81 = 154093 logit=25.709862
+token 82 = 13 logit=29.567627
+token 83 = 68014 logit=29.572803
+token 84 = 32 logit=26.963697
+token 85 = 151246 logit=24.336739
+token 86 = 149884 logit=28.449493
+token 87 = 149878 logit=28.918203
+token 88 = 174243 logit=26.538557
+token 89 = 150837 logit=24.931808
+token 90 = 149879 logit=28.258713
+token 91 = 150920 logit=27.303650
+token 92 = 11 logit=26.814772
+token 93 = 165439 logit=26.421581
+token 94 = 149881 logit=27.891256
+token 95 = 154957 logit=26.887716
+token 96 = 149880 logit=28.892750
+text: 
+
+A vector is a mathematical object that has both magnitude and direction. It can be represented as an ordered list of numbers, such as (x, y, z), where each number represents the magnitude of the vector in a particular direction. For example, the velocity of an object can be represented as a vector, with the magnitude representing the speed of the object and the direction representing the direction of motion.
+
+A matrix is a rectangular array of numbers, arranged in rows and
+generated 96 token IDs; decode loop 5.771990s (first token comes from prefill)
+APEX generation 16.459 t/s

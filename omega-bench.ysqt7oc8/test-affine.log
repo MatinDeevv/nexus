@@ -1,0 +1,15 @@
+NEXUS GRAPH compiled 1919 visit dispatches + 3 head dispatches; 1 command buffer/token
+prefill elapsed 1.062s
+token 1 = 68014 logit=27.877741
+token 2 = 42720 logit=23.589327
+token 3 = 68963 logit=26.556448
+token 4 = 149880 logit=28.592951
+token 5 = 153119 logit=26.442053
+token 6 = 82656 logit=22.249180
+token 7 = 149914 logit=27.355759
+token 8 = 151533 logit=25.978540
+text: 
+
+Eigenvalues and eigenvectors are fundamental
+generated 8 token IDs; decode loop 0.410209s (first token comes from prefill)
+APEX generation 17.064 t/s

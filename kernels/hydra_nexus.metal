@@ -58,13 +58,17 @@ kernel void nx_gate_situ(device const uchar* weights [[buffer(0)]],device const 
 // Each SIMD handles one head and one tile of up to 32 cached keys.
 // Stable streaming log-sum-exp. Each lane owns four V channels.
 struct NxAttn {uint n;uint heads;uint kv;uint extent;uint tiles;};
-kernel void nx_attn_tile(device const float* keys [[buffer(0)]],device const float* values [[buffer(1)]],device const float* q [[buffer(2)]],device const float* rel [[buffer(3)]],device const float* bias [[buffer(4)]],device float* partial [[buffer(5)]],constant NxAttn& p [[buffer(6)]],uint2 group [[threadgroup_position_in_grid]],uint lane [[thread_index_in_simdgroup]]) {
+template<bool Window>
+inline void nx_tile_body(device const float* keys, device const float* values, device const float* q,
+                         device const float* rel, device const float* bias, device float* partial,
+                         constant NxAttn& p, uint2 group, uint lane) {
     uint h=group.x,tile=group.y,kh=h/(p.heads/p.kv);
-    uint begin=tile*32,end=min(begin+32,p.n);
+    uint first=Window && p.n>1024 ? p.n-1024 : 0;
+    uint begin=first+tile*32,end=min(begin+32,p.n);
     float m=0.0f,z=0.0f;float4 a=float4(0.0f);
     float4 qv=float4(q[h*128+lane],q[h*128+lane+32],q[h*128+lane+64],q[h*128+lane+96]);
     for(uint i=begin;i<end;i++){
-        ulong base=(ulong(i)*p.kv+kh)*128;
+        ulong base=(ulong(Window ? i%1025u : i)*p.kv+kh)*128;
         float4 k=float4(keys[base+lane],keys[base+lane+32],keys[base+lane+64],keys[base+lane+96]);
         float score=simd_sum(dot(qv,k))*0.08838834764831844f;
         uint dist=p.n-1-i;
@@ -77,6 +81,13 @@ kernel void nx_attn_tile(device const float* keys [[buffer(0)]],device const flo
     ulong o=(ulong(h)*p.tiles+tile)*130;
     if(lane==0){partial[o]=m;partial[o+1]=z;}
     partial[o+2+lane]=a.x;partial[o+2+lane+32]=a.y;partial[o+2+lane+64]=a.z;partial[o+2+lane+96]=a.w;
+}
+
+kernel void nx_attn_tile(device const float* keys [[buffer(0)]],device const float* values [[buffer(1)]],device const float* q [[buffer(2)]],device const float* rel [[buffer(3)]],device const float* bias [[buffer(4)]],device float* partial [[buffer(5)]],constant NxAttn& p [[buffer(6)]],uint2 group [[threadgroup_position_in_grid]],uint lane [[thread_index_in_simdgroup]]) {
+    nx_tile_body<false>(keys,values,q,rel,bias,partial,p,group,lane);
+}
+kernel void gx_window_tile(device const float* keys [[buffer(0)]],device const float* values [[buffer(1)]],device const float* q [[buffer(2)]],device const float* rel [[buffer(3)]],device const float* bias [[buffer(4)]],device float* partial [[buffer(5)]],constant NxAttn& p [[buffer(6)]],uint2 group [[threadgroup_position_in_grid]],uint lane [[thread_index_in_simdgroup]]) {
+    nx_tile_body<true>(keys,values,q,rel,bias,partial,p,group,lane);
 }
 // Merge tile sufficient statistics and the single learned sink (zero value).
 // Gate is applied in the same kernel, avoiding another intermediate.

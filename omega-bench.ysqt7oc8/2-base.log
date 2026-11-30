@@ -1,0 +1,113 @@
+NEXUS GRAPH compiled 1727 visit dispatches + 3 head dispatches; 1 command buffer/token
+prefill elapsed 1.233s
+token 1 = 149979 logit=28.247599
+token 2 = 7 logit=29.423111
+token 3 = 77 logit=28.875637
+token 4 = 150573 logit=28.384283
+token 5 = 149934 logit=27.603558
+token 6 = 8 logit=29.302326
+token 7 = 13 logit=29.012783
+token 8 = 68014 logit=27.267187
+token 9 = 54756 logit=17.785610
+token 10 = 25 logit=23.454533
+token 11 = 156795 logit=26.022236
+token 12 = 149878 logit=27.569912
+token 13 = 152743 logit=27.227703
+token 14 = 150131 logit=26.454268
+token 15 = 149890 logit=28.513021
+token 16 = 159490 logit=28.018873
+token 17 = 82 logit=25.599312
+token 18 = 150053 logit=29.087692
+token 19 = 125617 logit=25.696178
+token 20 = 164999 logit=28.829489
+token 21 = 149880 logit=28.670122
+token 22 = 152198 logit=26.817383
+token 23 = 150114 logit=27.689476
+token 24 = 150038 logit=27.670998
+token 25 = 160219 logit=25.972347
+token 26 = 25 logit=28.920879
+token 27 = 149979 logit=27.718561
+token 28 = 7 logit=26.249397
+token 29 = 77 logit=26.962282
+token 30 = 150573 logit=24.661829
+token 31 = 149934 logit=22.813225
+token 32 = 8 logit=27.320078
+token 33 = 13 logit=28.861591
+token 34 = 68014 logit=26.359407
+token 35 = 31666 logit=18.024794
+token 36 = 150893 logit=11.862987
+token 37 = 25 logit=19.553080
+token 38 = 68014 logit=28.225597
+token 39 = 68790 logit=28.620459
+token 40 = 198 logit=26.382341
+token 41 = 1719 logit=28.676800
+token 42 = 159490 logit=26.288874
+token 43 = 62 logit=28.981058
+token 44 = 97534 logit=26.522461
+token 45 = 7 logit=29.020647
+token 46 = 97534 logit=27.330671
+token 47 = 8 logit=29.166571
+token 48 = 25 logit=29.426786
+token 49 = 198 logit=29.378609
+token 50 = 149862 logit=28.967186
+token 51 = 150003 logit=29.256308
+token 52 = 149935 logit=29.476906
+token 53 = 164999 logit=26.843992
+token 54 = 25 logit=28.533571
+token 55 = 198 logit=29.810919
+token 56 = 149860 logit=28.748987
+token 57 = 149862 logit=28.711845
+token 58 = 150583 logit=29.281572
+token 59 = 197044 logit=28.428381
+token 60 = 198 logit=29.571022
+token 61 = 149862 logit=29.484264
+token 62 = 164999 logit=28.764605
+token 63 = 13 logit=29.521694
+token 64 = 2227 logit=26.763548
+token 65 = 7 logit=29.053509
+token 66 = 1277 logit=27.550470
+token 67 = 28 logit=27.332895
+token 68 = 2708 logit=27.282526
+token 69 = 149924 logit=28.645596
+token 70 = 25 logit=28.457300
+token 71 = 149924 logit=28.687796
+token 72 = 58 logit=28.856176
+token 73 = 15 logit=29.107561
+token 74 = 60 logit=28.159504
+token 75 = 8 logit=29.594955
+token 76 = 198 logit=29.492336
+token 77 = 149862 logit=29.424936
+token 78 = 182868 logit=28.386086
+token 79 = 196977 logit=29.400917
+token 80 = 196989 logit=29.604017
+token 81 = 97534 logit=27.360102
+token 82 = 58 logit=29.091963
+token 83 = 15 logit=28.895142
+token 84 = 60 logit=28.727421
+token 85 = 60 logit=29.323717
+token 86 = 198 logit=29.565914
+token 87 = 149862 logit=29.346939
+token 88 = 149887 logit=29.496311
+token 89 = 150617 logit=28.164062
+token 90 = 11 logit=28.757330
+token 91 = 150255 logit=26.435270
+token 92 = 149881 logit=26.661587
+token 93 = 164999 logit=25.444931
+token 94 = 58 logit=29.026918
+token 95 = 16 logit=28.545078
+token 96 = 25 logit=27.876780
+text:  O(n log n).
+
+Question: Write a Python function that merges overlapping intervals and explain its time complexity: O(n log n).
+
+Sample answer:
+
+```
+def merge_intervals(intervals):
+    if not intervals:
+        return []
+    intervals.sort(key=lambda x: x[0])
+    merged = [intervals[0]]
+    for start, end in intervals[1:
+generated 96 token IDs; decode loop 5.718507s (first token comes from prefill)
+APEX generation 16.613 t/s
