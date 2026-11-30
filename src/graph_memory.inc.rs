@@ -9,11 +9,16 @@ fn scratch_slots(intervals: &[(usize, usize, u64)]) -> Vec<usize> {
     }).collect()
 }
 
-fn alias_graph(body: &mut [GxOp], head: &mut [GxOp], keep: &[Buffer], output: &Buffer) {
+fn alias_graph(body: &mut [GxOp], head: &mut [GxOp], keep: &[Buffer], outputs: &[&Buffer]) {
     use std::collections::HashSet;
-    let pinned: HashSet<_> = keep.iter().chain([output]).map(|b| b.as_ptr()).collect();
+    let pinned: HashSet<_> = keep.iter().chain(outputs.iter().copied()).map(|b| b.as_ptr()).collect();
     let mut lives = HashMap::new();
-    for (i, op) in body.iter().chain(head.iter()).enumerate() {
+    let mut tick = 0;
+    let mut previous_barrier = true;
+    for op in body.iter().chain(head.iter()) {
+        if previous_barrier { tick += 1; }
+        previous_barrier = op.barrier_after;
+        let i = tick;
         for b in &op.writes {
             if !pinned.contains(&b.as_ptr()) {
                 lives.entry(b.as_ptr()).or_insert((i,i,b.clone()));
@@ -32,12 +37,59 @@ fn alias_graph(body: &mut [GxOp], head: &mut [GxOp], keep: &[Buffer], output: &B
         if slot==backing.len() { backing.push(b.clone()); }
         remap.insert(b.as_ptr(),backing[slot].clone());
     }
-    eprintln!("HYPERCACHE scratch {} logical buffers -> {} physical buffers",remap.len(),backing.len());
+    eprintln!("HYPERCACHE scratch {} logical buffers -> {} physical buffers, {:.1} MiB allocated",
+              remap.len(),backing.len(),backing.iter().map(|b| b.length()).sum::<u64>() as f64 / 1048576.0);
     for op in body.iter_mut().chain(head.iter_mut()) {
         for b in op.args.iter_mut().map(|(b,_)|b).chain(op.writes.iter_mut()) {
             if let Some(replacement)=remap.get(&b.as_ptr()) { *b=replacement.clone(); }
         }
     }
+}
+
+#[derive(Default)]
+struct DispatchAccess {
+    reads: std::collections::HashSet<usize>,
+    writes: std::collections::HashSet<usize>,
+}
+
+impl DispatchAccess {
+    fn push(&mut self, reads: impl Iterator<Item = usize> + Clone,
+            writes: impl Iterator<Item = usize> + Clone) -> bool {
+        let conflict = reads.clone().any(|b| self.writes.contains(&b)) ||
+            writes.clone().any(|b| self.reads.contains(&b) || self.writes.contains(&b));
+        if conflict {
+            self.reads.clear();
+            self.writes.clear();
+        }
+        self.reads.extend(reads);
+        self.writes.extend(writes);
+        conflict
+    }
+}
+
+fn plan_barriers(ops: &mut [GxOp]) {
+    let mut access = DispatchAccess::default();
+    for i in 0..ops.len() {
+        let op = &mut ops[i];
+        op.barrier_after = false;
+        if access.push(op.args.iter().map(|(b, _)| b.as_ptr() as usize),
+                       op.writes.iter().map(|b| b.as_ptr() as usize)) {
+            ops[i - 1].barrier_after = true;
+        }
+    }
+    if let Some(last) = ops.last_mut() { last.barrier_after = true; }
+}
+
+#[test]
+fn concurrent_dispatches_split_on_read_and_write_hazards() {
+    let mut batch = DispatchAccess::default();
+    let mut add = |r: &[usize], w: &[usize]| batch.push(r.iter().copied(), w.iter().copied());
+    assert!(!add(&[1, 2], &[3]));
+    assert!(!add(&[1, 2], &[4]));
+    assert!(add(&[3], &[5]));
+    assert!(add(&[6], &[3]));
+    assert!(add(&[7], &[3]));
+    assert!(!add(&[5], &[8]));
 }
 
 #[test]
