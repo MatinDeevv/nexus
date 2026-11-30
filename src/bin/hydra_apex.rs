@@ -327,7 +327,7 @@ struct VisitPrefixes {
 }
 fn read_f32(b:&Buffer,n:usize)->Vec<f32>{assert!(n*4<=b.length() as usize);unsafe{std::slice::from_raw_parts(b.contents().cast::<f32>(),n)}.to_vec()}
 fn write_shared<T:Copy>(b:&Buffer,data:&[T],offset:usize){let n=std::mem::size_of_val(data);assert!(offset+n<=b.length() as usize);unsafe{std::ptr::copy_nonoverlapping(data.as_ptr().cast::<u8>(),b.contents().cast::<u8>().add(offset),n);}}
-struct Engine<'a>{g:&'a Gguf,dev:Device,q:CommandQueue,dp:ComputePipelineState,mv:ComputePipelineState,act:ComputePipelineState,mix:ComputePipelineState,grid:Buffer,state:Vec<Visit>,pos:usize,ctx:usize,fast_dense:ComputePipelineState,fast_expert:ComputePipelineState,views:RefCell<HashMap<String,Option<WeightView>>>,stats:Stats,copy_only:bool,arena:RefCell<HashMap<String,Buffer>>,constants:RefCell<HashMap<String,Buffer>>,float_cache:RefCell<HashMap<String,Rc<[f32]>>>,gpu_kv:Vec<Option<KvGpu>>,multi_dense:ComputePipelineState,loop_queries:Vec<f32>,loop_kvqueries:Vec<f32>,route_gpu:ComputePipelineState,gate_situ:ComputePipelineState,attn_tile:ComputePipelineState,attn_merge:ComputePipelineState,ap_down_separate:ComputePipelineState,cpu_attention:bool,cpu_routing:bool,serial_projections:bool,gpu_moe_calls:Cell<u64>,attn_calls:Cell<u64>,batch_calls:Cell<u64>,multi_calls:Cell<u64>,arena_allocs:Cell<u64>,ap_gate:ComputePipelineState,ap_down:ComputePipelineState,ap_head:ComputePipelineState,ap_groups:u64,ap_fused:bool,ap_pair:bool,ap_vocab:bool,
+struct Engine<'a>{decode_lib:Library,g:&'a Gguf,dev:Device,q:CommandQueue,dp:ComputePipelineState,mv:ComputePipelineState,act:ComputePipelineState,mix:ComputePipelineState,grid:Buffer,state:Vec<Visit>,pos:usize,ctx:usize,fast_dense:ComputePipelineState,fast_expert:ComputePipelineState,views:RefCell<HashMap<String,Option<WeightView>>>,stats:Stats,copy_only:bool,arena:RefCell<HashMap<String,Buffer>>,constants:RefCell<HashMap<String,Buffer>>,float_cache:RefCell<HashMap<String,Rc<[f32]>>>,gpu_kv:Vec<Option<KvGpu>>,multi_dense:ComputePipelineState,loop_queries:Vec<f32>,loop_kvqueries:Vec<f32>,route_gpu:ComputePipelineState,gate_situ:ComputePipelineState,attn_tile:ComputePipelineState,attn_merge:ComputePipelineState,ap_down_separate:ComputePipelineState,cpu_attention:bool,cpu_routing:bool,serial_projections:bool,gpu_moe_calls:Cell<u64>,attn_calls:Cell<u64>,batch_calls:Cell<u64>,multi_calls:Cell<u64>,arena_allocs:Cell<u64>,ap_gate:ComputePipelineState,ap_down:ComputePipelineState,ap_head:ComputePipelineState,ap_groups:u64,ap_fused:bool,ap_pair:bool,ap_vocab:bool,
     grouped_moe: bool,
     group_experts: ComputePipelineState,
     group_projection: ComputePipelineState,
@@ -372,10 +372,23 @@ fn new(g:&'a Gguf,ctx:usize,repack_mib:usize,core_passes:usize)->Result<Self>{
             ensure!(g.uint(&format!("{arch}.{k}"))? == v, "unsupported Inkling metadata: {k}");
         }
     }
-ensure!((1..=1024).contains(&ctx),"initial runtime context limit 1024");
+let graph_requested=env::args().any(|a|a=="--apex-graph" || a=="--effort");
+    let ctx_limit=if graph_requested {8192}else{1024};
+    ensure!((1..=ctx_limit).contains(&ctx),"context must be 1..={ctx_limit} with this backend");
+    if ctx > 1024 {
+        ensure!(g.uint(&format!("{arch}.context_length"))? >= ctx as u64
+            && g.uint(&format!("{arch}.attention.log_scale_floor"))? >= ctx as u64, "unsupported long-context position scale");
+        ensure!(!env::args().any(|a| a.starts_with("--self-test") || a=="--oracle"),"long context requires graph generation");
+    }
     ensure!((1..=3).contains(&core_passes), "--apex-core-passes must be 1, 2 or 3");
     let dev=Device::system_default().context("no Metal")?;let source=concat!(include_str!("../../kernels/inkling_expert_probe.metal"),"\n",include_str!("../../kernels/inkling_moe.metal"),"\n",include_str!("../../kernels/inkling_all_moe.metal"),"\n",include_str!("../../kernels/inkling_dense.metal"),"\n",include_str!("../../kernels/hydra_turbo.metal"),"\n",include_str!("../../kernels/hydra_nexus.metal"),"\n",include_str!("../../kernels/hydra_apex.metal"));
-    let lib=dev.new_library_with_source(source,&CompileOptions::new()).map_err(|e|anyhow!("Metal compile: {e}"))?;
+    let flags: Vec<_> = env::args().collect();
+    let pair_requested = flags.iter().any(|a|a=="--apex-graph" || a=="--effort") && flags.windows(2).any(|a|a[0]=="--speculate" && a[1]=="2");
+    let lut_requested = flags.iter().any(|a|a=="--apex-graph-iq-table");
+    let mut source = std::borrow::Cow::Borrowed(source);
+    if pair_requested { source.to_mut().push_str(concat!("\n", include_str!("../../kernels/inkling_verify.metal"))); }
+    if lut_requested { source.to_mut().push_str(concat!("\n",include_str!("../../kernels/inkling_iq_table.metal"))); }
+    let lib=dev.new_library_with_source(&source,&CompileOptions::new()).map_err(|e|anyhow!("Metal compile: {e}"))?;
     let dp=pipeline(&dev,&lib,"hydra_dense")?;let mv=pipeline(&dev,&lib,"expert_all_batch")?;let act=pipeline(&dev,&lib,"situ_batch")?;let mix=pipeline(&dev,&lib,"combine_experts")?;ensure!(dp.thread_execution_width()==32&&mv.thread_execution_width()==32,"expected SIMD32");
     let legacy_dot=env::args().any(|x|x=="--legacy-dot");let fast_dense=pipeline(&dev,&lib,if legacy_dot{"hydra_dense_4rows"}else if env::args().any(|x|x=="--apex-legacy-dense"){"nx_dense_block4"}else{"ap_dense4"})?;let fast_expert=pipeline(&dev,&lib,if legacy_dot{"hydra_expert_indexed_4rows"}else{"nx_expert_block4"})?;
     for p in [&fast_dense,&fast_expert]{ensure!(p.thread_execution_width()==32&&p.max_total_threads_per_threadgroup()>=128,"requires SIMD32 and 128 threads");}
@@ -414,7 +427,7 @@ ensure!((1..=1024).contains(&ctx),"initial runtime context limit 1024");
     }
     let fa_clip=pipeline(&dev,&lib,"fa_clip")?;let fa_conv=pipeline(&dev,&lib,"fa_conv_cache")?;
     ensure!(fa_clip.thread_execution_width()==32&&fa_conv.thread_execution_width()==32,"fused attention requires SIMD32");
-    let grid=buffer(&dev,GRID);let q=dev.new_command_queue();Ok(Self{g,dev,q,dp,mv,act,mix,grid,state:(0..48).map(|_|Visit::default()).collect(),pos:0,ctx,fast_dense,fast_expert,views:RefCell::new(HashMap::new()),stats:Stats::default(),copy_only:env::args().any(|x|x=="--copy-weights"),arena:RefCell::new(HashMap::new()),constants:RefCell::new(HashMap::new()),float_cache:RefCell::new(HashMap::new()),gpu_kv:(0..48).map(|_|None).collect(),multi_dense,loop_queries,loop_kvqueries,route_gpu,gate_situ,attn_tile,attn_merge,ap_down_separate,cpu_attention:env::args().any(|x|x=="--cpu-attention"),cpu_routing:env::args().any(|x|x=="--cpu-routing"),serial_projections:env::args().any(|x|x=="--serial-projections"),gpu_moe_calls:Cell::new(0),attn_calls:Cell::new(0),batch_calls:Cell::new(0),multi_calls:Cell::new(0),arena_allocs:Cell::new(0),ap_gate,ap_down,ap_head,ap_groups,ap_fused,ap_pair,ap_vocab,
+    let grid=buffer(&dev,GRID);let q=dev.new_command_queue();Ok(Self{decode_lib:lib,g,dev,q,dp,mv,act,mix,grid,state:(0..48).map(|_|Visit::default()).collect(),pos:0,ctx,fast_dense,fast_expert,views:RefCell::new(HashMap::new()),stats:Stats::default(),copy_only:env::args().any(|x|x=="--copy-weights"),arena:RefCell::new(HashMap::new()),constants:RefCell::new(HashMap::new()),float_cache:RefCell::new(HashMap::new()),gpu_kv:(0..48).map(|_|None).collect(),multi_dense,loop_queries,loop_kvqueries,route_gpu,gate_situ,attn_tile,attn_merge,ap_down_separate,cpu_attention:env::args().any(|x|x=="--cpu-attention"),cpu_routing:env::args().any(|x|x=="--cpu-routing"),serial_projections:env::args().any(|x|x=="--serial-projections"),gpu_moe_calls:Cell::new(0),attn_calls:Cell::new(0),batch_calls:Cell::new(0),multi_calls:Cell::new(0),arena_allocs:Cell::new(0),ap_gate,ap_down,ap_head,ap_groups,ap_fused,ap_pair,ap_vocab,
         grouped_moe: env::args().any(|arg| arg == "--apex-grouped-moe"),
         group_experts, group_projection, group_situ,
         grouped_slots: Cell::new(0), distinct_experts: Cell::new(0),
@@ -1087,7 +1100,7 @@ fn nexus_state_tests(e:&mut Engine)->Result<()> {
 fn lookup_proposal(history:&[u32],limit:usize)->Vec<u32>{
     if limit==0||history.len()<3{return Vec::new();}let n=history.len();for order in (2..=8.min(n-1)).rev(){let suffix=&history[n-order..];for start in (0..n-order).rev(){let end=start+order;if &history[start..end]==suffix{return history[end..n.min(end+limit)].to_vec();}}}Vec::new()
 }
-fn emit_token(tok:Option<&tokenizers::Tokenizer>,generated:&mut Vec<u32>,id:u32,score:f32)->Result<()>{generated.push(id);println!("token {} = {id} logit={score:.6}",generated.len());if let Some(t)=tok{println!("text: {}",t.decode(generated,false).map_err(|x|anyhow!("decode: {x}"))?);}Ok(())}
+include!("../inkling_output.inc.rs");
 fn greedy_index(scores: &[f32]) -> Result<u32> {
     let mut best = scores.first().context("empty logits")?;
     let mut best_index = 0;
@@ -1108,15 +1121,15 @@ fn main()->Result<()> {
     let mut e=Engine::new(&g,ctx,repack_mib,core_passes)?;
     if args.iter().any(|x|x=="--self-test-apex"){return apex_layer_tests(&mut e);}if args.iter().any(|x|x=="--self-test-gpu"){return nexus_gpu_tests(&mut e);}if args.iter().any(|x|x=="--self-test-state"){return nexus_state_tests(&mut e);}if let Some(path)=get("--oracle"){return dense_oracle(&e,path);}
     let tok=if let Some(p)=get("--tokenizer"){let t=tokenizers::Tokenizer::from_file(p).map_err(|x|anyhow!("tokenizer: {x}"))?;ensure!(t.get_vocab_size(true)==200058,"tokenizer vocabulary mismatch");Some(t)}else{None};
-    let ids:Vec<u32>=if let Some(s)=get("--ids"){s.split(',').map(|x|x.trim().parse::<u32>()).collect::<std::result::Result<_,_>>()?}else{let text=get("--text").context("missing prompt")?;tok.as_ref().context("--text requires --tokenizer")?.encode(text,false).map_err(|x|anyhow!("tokenize: {x}"))?.get_ids().to_vec()};ensure!(!ids.is_empty()&&n>0&&ids.len().checked_add(n).context("length overflow")?<=ctx,"prompt + generation exceeds context");
-    if args.iter().any(|x|x=="--apex-graph"){return gx_main(&e,&ids,tok.as_ref(),&args,n);}
+    let rendered; ensure!(get("--effort").is_none() || get("--ids").is_none(),"--effort requires a text prompt");let ids:Vec<u32>=if let Some(s)=get("--ids"){s.split(',').map(|x|x.trim().parse::<u32>()).collect::<std::result::Result<_,_>>()?}else{let text=get("--text").context("missing prompt")?;let text=if let Some(level)=get("--effort"){rendered=chat_prompt(text,level)?;rendered.as_str()}else{text};tok.as_ref().context("--text requires --tokenizer")?.encode(text,false).map_err(|x|anyhow!("tokenize: {x}"))?.get_ids().to_vec()};ensure!(!ids.is_empty()&&n>0&&ids.len().checked_add(n).context("length overflow")?<=ctx,"prompt + generation exceeds context");
+    if get("--effort").is_some() || args.iter().any(|x|x=="--apex-graph"){if args.iter().any(|x|x=="--hypercache"){let needed=if args.iter().any(|a|a=="--check-graph-pair"){n.max(36)}else{n};e.ctx=ctx.min(ids.len()+needed);}return gx_main(&e,&ids,tok.as_ref(),&args,n);}
     eprintln!("HYDRA APEX | {} prompt tokens | {n} requested new tokens | {} | core_passes={} simdgroups={} fused_down={} paired_gate={} paired_head={}",ids.len(),e.dev.name(),e.core_passes,e.ap_groups,e.ap_fused,e.ap_pair,e.ap_vocab);let start=Instant::now();let batch=get("--prefill-batch").unwrap_or("8").parse::<usize>()?;ensure!((1..=32).contains(&batch),"prefill batch must be 1..32");let mut last=None;let mut done=0;for chunk in ids.chunks(batch){done+=chunk.len();last=e.forward_many(chunk,false,done==ids.len(),trace)?.pop().unwrap();eprintln!("prefill {}/{}",done,ids.len());}let mut scores=last.context("no logits")?;eprintln!("prefill elapsed {:.3}s",start.elapsed().as_secs_f64());
     if let Some(p)=get("--logits"){serde_json::to_writer(std::fs::File::create(p)?,&scores)?;}
     let temp=get("--temp").unwrap_or("0").parse::<f32>()?;let min_p=get("--min-p").unwrap_or("0.05").parse::<f32>()?;let penalty=get("--repeat-penalty").unwrap_or("1").parse::<f32>()?;let mut seed=get("--seed").unwrap_or("42").parse::<u64>()?.max(1);ensure!(temp.is_finite()&&temp>=0.&&(0. ..=1.).contains(&min_p)&&penalty.is_finite()&&penalty>=1.,"invalid sampler arguments");
     let spec=get("--speculate").unwrap_or("0").parse::<usize>()?;ensure!(spec<=8&&(spec==0||(temp==0.&&penalty==1.)),"speculation supports exact greedy decoding only (--temp 0 --repeat-penalty 1), max 8");
     e.gpu_seconds.set([0.;5]);
     e.gpu_submissions.set([0;5]);
-    let started=Instant::now();let mut generated=Vec::new();let mut history=ids.clone();let(mut attempts,mut proposed,mut accepted,mut rejected)=(0usize,0usize,0usize,0usize);
+    let mut output=TokenOutput::new(tok.as_ref(),args.iter().any(|x|x=="--stream"))?;let started=Instant::now();let mut generated=Vec::new();let mut history=ids.clone();let(mut attempts,mut proposed,mut accepted,mut rejected)=(0usize,0usize,0usize,0usize);
     while generated.len()<n{
         let id=sample(&scores,&generated,temp,min_p,penalty,&mut seed)? as u32;
         let remaining=n-generated.len();let mut draft=lookup_proposal(&history,spec.min(remaining.saturating_sub(1)));
@@ -1131,16 +1144,17 @@ fn main()->Result<()> {
             for(j,&candidate)in draft.iter().enumerate(){let prev=if j==0{&scores}else{verified[j-1].as_ref().context("missing speculative logits")?};if greedy_index(prev)?!=candidate{break;}take+=1;}
             ensure!(take>0,"first proposal mismatch");accepted+=take;
             if take < draft.len() { rejected += 1; e.retain_verified_prefix(base, take, prefixes); }
-            for(j,&candidate)in draft[..take].iter().enumerate(){let prev=if j==0{&scores}else{verified[j-1].as_ref().unwrap()};emit_token(tok.as_ref(),&mut generated,candidate,prev[candidate as usize])?;history.push(candidate);}
+            for(j,&candidate)in draft[..take].iter().enumerate(){let prev=if j==0{&scores}else{verified[j-1].as_ref().unwrap()};output.emit(&mut generated,candidate,prev[candidate as usize])?;history.push(candidate);}
             scores = verified.into_iter().nth(take-1).flatten().context("missing verified logits")?;
             continue;
         }
-        emit_token(tok.as_ref(),&mut generated,id,scores[id as usize])?;history.push(id);if id==200006||generated.len()==n{break;}scores=e.forward(id,true,trace)?.context("missing logits")?;
+        output.emit(&mut generated,id,scores[id as usize])?;history.push(id);if id==200006||generated.len()==n{break;}scores=e.forward(id,true,trace)?.context("missing logits")?;
     }
     if e.grouped_slots.get() != 0 {
         eprintln!("APEX EXPERT REUSE distinct={} slots={}", e.distinct_experts.get(), e.grouped_slots.get());
     }
     if spec>0{eprintln!("NEXUS SPEC attempts={attempts} proposed={proposed} accepted={accepted} rollbacks={rejected}");}
+    output.finish(&generated)?;
     let elapsed = started.elapsed().as_secs_f64();
     if e.trace_gpu_time {
         let seconds = e.gpu_seconds.get();

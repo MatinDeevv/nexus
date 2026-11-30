@@ -1,0 +1,11 @@
+{
+  "base": {
+    "median_tps": 16.612727762683512,
+    "min_tps": 16.458794973657266,
+    "attempts": 0,
+    "accepted_proposals": 0,
+    "approximate": false,
+    "all_token_equal": true,
+    "swap_clean": false
+  }
+}
