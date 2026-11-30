@@ -48,7 +48,7 @@ impl<'a> Reader<'a> {
             _ => {
                 let w = Self::scalar_width(k).with_context(|| format!("unknown GGUF metadata type {k}"))?;
                 let b = self.take(w)?;
-                if matches!(k, 0|2|4|10) { let mut a=[0;8]; a[..w].copy_from_slice(b); Ok(Meta::U(u64::from_le_bytes(a))) }
+                if matches!(k, 0|2|4|7|10) { let mut a=[0;8]; a[..w].copy_from_slice(b); Ok(Meta::U(u64::from_le_bytes(a))) }
                 else { Ok(Meta::Other) }
             }
         }
@@ -93,6 +93,20 @@ impl Gguf {
             ensure!(offset < end && end <= bytes.len(), "invalid tensor span {name}");
             // Span includes alignment padding. Exact packed length is validated by each decoder.
             ensure!(tensors.insert(name.clone(), Tensor { dims: dims.clone(), kind:*kind, offset, span:end-offset }).is_none(), "duplicate tensor {name}");
+        }
+        // NEXUS_LOOP_COMPAT: map mainline controller names into the native graph namespace.
+        if matches!(meta.get("general.architecture"), Some(Meta::S(s)) if s == "inkling2_loop") {
+            ensure!(tensors.len() == 744, "unsupported mainline tensor count");
+            for l in 6..18 {
+                for (from, to) in [("q", "attn"), ("k", "k"), ("v", "v"), ("ffn", "mlp")] {
+                    for op in ["down", "gain", "forget"] {
+                        let a = format!("blk.{l}.loop_{from}_ctrl_{op}.weight");
+                        let b = format!("blk.{l}.loop_{to}_{op}.weight");
+                        let t = tensors.remove(&a).with_context(|| format!("missing mainline controller {a}"))?;
+                        ensure!(tensors.insert(b.clone(), t).is_none(), "duplicate controller {b}");
+                    }
+                }
+            }
         }
         Ok(Self {bytes,tensors,meta})
     }
