@@ -1,15 +1,15 @@
 <p align="center">
   <a href="https://github.com/MatinDeevv/nexus">
-    <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&height=220&section=header&text=Nexus%20—%20GGUF/Metal%20Inference&fontSize=55&fontColor=fff&animation=twinkling" width="100%"/>
+    <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&height=240&section=header&text=Nexus%20—%20GGUF%2FMetal%20Inference&fontSize=60&fontColor=fff&animation=twinkling" width="100%"/>
   </a>
 </p>
 
 <p align="center">
-  ![Public](https://img.shields.io/badge/Public-1A7A3E?style=for-the-badge) ![12567 KB](https://img.shields.io/badge/12567-KB-4A90E2?style=for-the-badge) ![MatinDeevv Portfolio](https://img.shields.io/badge/MatinDeevv-Portfolio-6366f1?style=for-the-badge)
+  ![Public](https://img.shields.io/badge/Public-1A7A3E?style=for-the-badge) ![Size](https://img.shields.io/badge/Size-12567KB-4A90E2?style=for-the-badge) ![MatinDeevv](https://img.shields.io/badge/Owner-MatinDeevv-6366f1?style=for-the-badge)
 </p>
 
 <p align="center">
-  <i>GGUF header probe + Metal kernels for LLM inference.</i>
+  <i>GGUF header probe + Metal kernels</i>
 </p>
 
 <p align="center">
@@ -18,39 +18,44 @@
 
 <p align="center">
 ![Rust](https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge) ![Metal](https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge) ![GGUF](https://img.shields.io/badge/GGUF-2E86AB?style=for-the-badge)
+![Shell](https://img.shields.io/badge/Shell-2E86AB?style=for-the-badge) ![Metal](https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge) ![Rust](https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge) ![Python](https://img.shields.io/badge/Python-2E86AB?style=for-the-badge)
 </p>
-
 
 ---
 
-## Table of Contents
+## 📖 Table of Contents
 
 - [Overview](#overview)
-- [Features](#features)
-- [Tech Stack](#tech-stack)
-- [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Project Structure](#project-structure)
-- [Project Health](#project-health)
-- [Roadmap](#roadmap)
-- [License](#license)
-
+- [✨ Features](#-features)
+- [🛠️ Tech Stack](#-tech-stack)
+- [🚀 Installation](#-installation)
+- [⚡ Quick Start](#-quick-start)
+- [📁 Project Structure](#-project-structure)
+- [📊 Project Health](#-project-health)
+- [🗺️ Roadmap](#-roadmap)
+- [🤝 Contributing](#-contributing)
+- [📜 License](#-license)
 
 ---
 
 ## 📖 Overview
 
-GGUF header probe + Metal kernels for LLM inference.
+A GGUF header probe with Metal kernels for LLM inference.
 
-This repository is part of the MatinDeevv GitHub portfolio. It has been professionally audited and scored as part of a comprehensive 52-repository portfolio review.
+> This repository is part of the **MatinDeevv GitHub Portfolio** and has been professionally audited and scored as part of a comprehensive 52-repository portfolio review.
 
 ---
 
 ## ✨ Features
 
-- GGUF header probe
-- Metal kernels
-- LLM inference target
+### ✅ GGUF header probe
+Model file inspection
+
+### ✅ Metal kernels
+GPU-accelerated inference
+
+### ✅ LLM target
+Large language model support
 
 ---
 
@@ -66,7 +71,7 @@ This repository is part of the MatinDeevv GitHub portfolio. It has been professi
 
 ### Prerequisites
 
-Ensure you have the appropriate runtime installed for your platform.
+Ensure you have the appropriate runtime and build tools installed for your platform.
 
 ### From Source
 
@@ -154,10 +159,10 @@ All Rights Reserved. Internal use only.
 ---
 
 <p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=soft&color=gradient&height=120&section=footer" width="100%"/>
+  <img src="https://capsule-render.vercel.app/api?type=soft&color=gradient&height=140&section=footer" width="100%"/>
 </p>
 
 <p align="center">
   <b>Built with ⚡ for the MatinDeevv portfolio</b><br>
-  <a href="https://github.com/MatinDeevv">🔗 View all repositories</a>
+  <a href="https://github.com/MatinDeevv">🔗 View all repositories</a> • <a href="https://github.com/MatinDeevv?tab=repositories&q=&type=private&sort=updated">📊 Portfolio Overview</a>
 </p>
