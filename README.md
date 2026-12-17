@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  ![Public](https://img.shields.io/badge/Public-1A7A3E?style=for-the-badge) ![Size](https://img.shields.io/badge/Size-12567KB-4A90E2?style=for-the-badge) ![MatinDeevv](https://img.shields.io/badge/Owner-MatinDeevv-6366f1?style=for-the-badge)
+  <img src="https://img.shields.io/badge/Public-1A7A3E?style=for-the-badge" alt="Visibility"> <img src="https://img.shields.io/badge/12567%20KB-4A90E2?style=for-the-badge" alt="Size"> <img src="https://img.shields.io/badge/MatinDeevv-6366f1?style=for-the-badge" alt="Owner">
 </p>
 
 <p align="center">
@@ -13,12 +13,12 @@
 </p>
 
 <p align="center">
-![gguf](https://img.shields.io/badge/gguf-2E86AB?style=flat-square) ![metal](https://img.shields.io/badge/metal-2E86AB?style=flat-square) ![inference](https://img.shields.io/badge/inference-2E86AB?style=flat-square) ![rust](https://img.shields.io/badge/rust-2E86AB?style=flat-square) ![kernels](https://img.shields.io/badge/kernels-2E86AB?style=flat-square) ![llm](https://img.shields.io/badge/llm-2E86AB?style=flat-square)
+<img src="https://img.shields.io/badge/gguf-2E86AB?style=flat-square" alt="gguf"> <img src="https://img.shields.io/badge/metal-2E86AB?style=flat-square" alt="metal"> <img src="https://img.shields.io/badge/inference-2E86AB?style=flat-square" alt="inference"> <img src="https://img.shields.io/badge/rust-2E86AB?style=flat-square" alt="rust"> <img src="https://img.shields.io/badge/kernels-2E86AB?style=flat-square" alt="kernels"> <img src="https://img.shields.io/badge/llm-2E86AB?style=flat-square" alt="llm">
 </p>
 
 <p align="center">
-![Rust](https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge) ![Metal](https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge) ![GGUF](https://img.shields.io/badge/GGUF-2E86AB?style=for-the-badge)
-![Shell](https://img.shields.io/badge/Shell-2E86AB?style=for-the-badge) ![Metal](https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge) ![Rust](https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge) ![Python](https://img.shields.io/badge/Python-2E86AB?style=for-the-badge)
+<img src="https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge" alt="Rust"> <img src="https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge" alt="Metal"> <img src="https://img.shields.io/badge/GGUF-2E86AB?style=for-the-badge" alt="GGUF">
+<img src="https://img.shields.io/badge/Shell-2E86AB?style=for-the-badge" alt="Shell"> <img src="https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge" alt="Metal"> <img src="https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge" alt="Rust"> <img src="https://img.shields.io/badge/Python-2E86AB?style=for-the-badge" alt="Python">
 </p>
 
 ---
@@ -48,22 +48,24 @@ A GGUF header probe with Metal kernels for LLM inference.
 
 ## ✨ Features
 
-### ✅ GGUF header probe
-Model file inspection
 
-### ✅ Metal kernels
-GPU-accelerated inference
+<div class="feature-card">
+  <strong>✅ GGUF header probe</strong><br>
+  Model file inspection
+</div>
 
-### ✅ LLM target
-Large language model support
+<div class="feature-card">
+  <strong>✅ Metal kernels</strong><br>
+  GPU-accelerated inference
+</div>
 
 ---
 
 ## 🛠️ Tech Stack
 
-![Rust](https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge) ![Metal](https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge) ![GGUF](https://img.shields.io/badge/GGUF-2E86AB?style=for-the-badge)
+<img src="https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge" alt="Rust"> <img src="https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge" alt="Metal"> <img src="https://img.shields.io/badge/GGUF-2E86AB?style=for-the-badge" alt="GGUF">
 
-![Shell](https://img.shields.io/badge/Shell-2E86AB?style=for-the-badge) ![Metal](https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge) ![Rust](https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge) ![Python](https://img.shields.io/badge/Python-2E86AB?style=for-the-badge)
+<img src="https://img.shields.io/badge/Shell-2E86AB?style=for-the-badge" alt="Shell"> <img src="https://img.shields.io/badge/Metal-2E86AB?style=for-the-badge" alt="Metal"> <img src="https://img.shields.io/badge/Rust-2E86AB?style=for-the-badge" alt="Rust"> <img src="https://img.shields.io/badge/Python-2E86AB?style=for-the-badge" alt="Python">
 
 ---
 
@@ -164,5 +166,5 @@ All Rights Reserved. Internal use only.
 
 <p align="center">
   <b>Built with ⚡ for the MatinDeevv portfolio</b><br>
-  <a href="https://github.com/MatinDeevv">🔗 View all repositories</a> • <a href="https://github.com/MatinDeevv?tab=repositories&q=&type=private&sort=updated">📊 Portfolio Overview</a>
+  <a href="https://github.com/MatinDeevv">🔗 View all repositories</a>
 </p>
